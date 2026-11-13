@@ -4,6 +4,7 @@
 
 FEATURES:
 
+* provider: `use_hs_cli` authenticates as the developer logged in with the HubSpot CLI (`hs account auth`), exchanging the CLI's personal access key for short-lived access tokens; `hs_cli_account` picks the CLI account (`HUBSPOT_USE_HS_CLI`, `HUBSPOT_HS_CLI_ACCOUNT`)
 * **New Resource:** `hubspot_list_membership` — manage the membership of a `MANUAL` or `SNAPSHOT` list as an authoritative set of record IDs (fixtures and small curated lists). Diffs are computed against HubSpot's current membership, so records added in the UI show as drift; `DYNAMIC` and missing lists are rejected at plan time; record IDs that do not exist are reported by ID; destroy removes only the managed records; import by list ID
 
 BUG FIXES:
