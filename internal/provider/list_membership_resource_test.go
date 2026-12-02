@@ -336,3 +336,35 @@ func TestAccListMembership_validation(t *testing.T) {
 		t.Fatalf("expected no membership writes, got %d", n)
 	}
 }
+
+// TestAccListMembership_listIDRequiresReplace: moving the membership to
+// another list plans a replacement — the old list's managed members are
+// removed and the new list is filled.
+func TestAccListMembership_listIDRequiresReplace(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.seedRecords("0-2", "101", "102")
+	first := f.seedList("First", "0-2", "MANUAL")
+	second := f.seedList("Second", "0-2", "SNAPSHOT")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: seededListMembershipConfig(srv.URL, first, "101", "102"),
+				Check:  expectMembers(f, first, "101", "102"),
+			},
+			{
+				Config: seededListMembershipConfig(srv.URL, second, "101", "102"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("hubspot_list_membership.test", plancheck.ResourceActionReplace),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					expectMembers(f, first),
+					expectMembers(f, second, "101", "102"),
+				),
+			},
+		},
+	})
+}
