@@ -9,6 +9,7 @@ FEATURES:
 BUG FIXES:
 
 * `hubspot_list`: a list deleted outside Terraform (e.g. in the HubSpot UI) is now detected. HubSpot keeps serving a deleted list with `deletedAt` set while it is restorable, so refresh used to keep it in state and never plan a re-create. Destroy now also confirms the list is reported as deleted
+* `hubspot_workflow`: updating a workflow shortly after creating it no longer fails with `404 Existing CRM object not found for flowId: … during update request`. The Automation v4 beta can briefly reject a PUT to a freshly created flow even though a GET of the same flow succeeds; the update now retries GET-then-PUT up to 4 times with a short backoff. A 404 on the GET itself is not retried and is reported as before
 
 ## 0.3.1 (October 13, 2026)
 

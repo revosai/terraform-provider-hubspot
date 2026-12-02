@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -32,6 +33,15 @@ var (
 
 // flowsBasePath is the Automation v4 (beta) flows collection.
 const flowsBasePath = "automation/v4/flows"
+
+// A PUT issued seconds after a flow's create can 404 on HubSpot's side ("Existing
+// CRM object not found for flowId: … during update request") although a GET of
+// the same flow succeeds; Update retries GET-then-PUT this many times, waiting
+// attempt × workflowUpdateBackoff between tries.
+const (
+	workflowUpdateAttempts = 4
+	workflowUpdateBackoff  = 500 * time.Millisecond
+)
 
 // flowManagedFields are the top-level flow fields owned by typed attributes
 // or by the server: they are overlaid onto the request body on write and
@@ -314,28 +324,48 @@ func (r *workflowResource) Update(ctx context.Context, req resource.UpdateReques
 	flowID := state.FlowID.ValueString()
 	p := flowsBasePath + "/" + url.PathEscape(flowID)
 
-	// Optimistic lock: PUT is a full replace that must carry the flow's
-	// CURRENT revisionId, so fetch it immediately before writing. A revision
-	// advanced by a concurrent UI edit is absorbed here — the configuration
-	// overwrites it, which is the declarative contract.
-	var current map[string]any
-	if err := r.client.Get(ctx, p, nil, &current); err != nil {
-		resp.Diagnostics.AddError(
-			"Unable to read HubSpot workflow before update",
-			fmt.Sprintf("GET %s (for the current revisionId) failed: %s", p, err),
-		)
-		return
-	}
-	revisionID, _ := current["revisionId"].(string)
-
-	body, err := buildFlowBody(plan, revisionID)
-	if err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("flow_json"), "Invalid flow JSON", err.Error())
-		return
-	}
-
 	var out map[string]any
-	if err := r.client.Put(ctx, p, body, &out); err != nil {
+	for attempt := 1; ; attempt++ {
+		// Optimistic lock: PUT is a full replace that must carry the flow's
+		// CURRENT revisionId, so fetch it immediately before writing. A
+		// revision advanced by a concurrent UI edit is absorbed here — the
+		// configuration overwrites it, which is the declarative contract.
+		var current map[string]any
+		if err := r.client.Get(ctx, p, nil, &current); err != nil {
+			resp.Diagnostics.AddError(
+				"Unable to read HubSpot workflow before update",
+				fmt.Sprintf("GET %s (for the current revisionId) failed: %s", p, err),
+			)
+			return
+		}
+		revisionID, _ := current["revisionId"].(string)
+
+		body, err := buildFlowBody(plan, revisionID)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("flow_json"), "Invalid flow JSON", err.Error())
+			return
+		}
+
+		err = r.client.Put(ctx, p, body, &out)
+		if err == nil {
+			break
+		}
+		// Create→update lag: the GET above just served the flow, so a PUT 404
+		// ("Existing CRM object not found for flowId: … during update request")
+		// is HubSpot's update path not seeing a fresh flow yet. Retry the
+		// GET-then-PUT with a linear backoff.
+		if client.IsNotFound(err) && attempt < workflowUpdateAttempts {
+			select {
+			case <-ctx.Done():
+				resp.Diagnostics.AddError(
+					"Unable to update HubSpot workflow",
+					fmt.Sprintf("PUT %s failed: %s (retry interrupted: %s)", p, err, ctx.Err()),
+				)
+				return
+			case <-time.After(time.Duration(attempt) * workflowUpdateBackoff):
+			}
+			continue
+		}
 		if client.IsConflict(err) {
 			resp.Diagnostics.AddError(
 				"HubSpot workflow was modified concurrently",
@@ -345,10 +375,12 @@ func (r *workflowResource) Update(ctx context.Context, req resource.UpdateReques
 			)
 			return
 		}
-		resp.Diagnostics.AddError(
-			"Unable to update HubSpot workflow",
-			fmt.Sprintf("PUT %s failed: %s", p, err),
-		)
+		detail := fmt.Sprintf("PUT %s failed: %s", p, err)
+		if client.IsNotFound(err) {
+			detail += fmt.Sprintf(" (still failing after %d attempts, although GET %s finds the flow)",
+				attempt, p)
+		}
+		resp.Diagnostics.AddError("Unable to update HubSpot workflow", detail)
 		return
 	}
 	wire, _, err := decodeFlow(out)

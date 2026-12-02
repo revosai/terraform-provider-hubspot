@@ -5,6 +5,7 @@ package provider_test
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -267,6 +268,28 @@ func TestAccWorkflow_updateLagAfterCreate(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
+			},
+		},
+	})
+}
+
+// TestAccWorkflow_updateLagRetryIsBounded pins that the create→update lag
+// retry gives up: a flow whose PUTs keep returning 404 fails the apply with
+// the underlying error rather than retrying forever.
+func TestAccWorkflow_updateLagRetryIsBounded(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.flowUpdateLag = 100 // far beyond the retry budget
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: contactWorkflowConfig(srv.URL, "Never visible", 5, false),
+			},
+			{
+				Config: contactWorkflowConfig(srv.URL, "Never visible", 10, false),
+				ExpectError: regexp.MustCompile(`(?s)Existing CRM\s+object not found for flowId: 1 during update request.*` +
+					`still\s+failing\s+after\s+4\s+attempts`),
 			},
 		},
 	})
