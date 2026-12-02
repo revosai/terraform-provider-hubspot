@@ -231,7 +231,8 @@ type fakeHubSpot struct {
 	flows           map[string]*fakeFlow                // flowId -> flow
 	owners          []*fakeOwner
 	portalID        int64
-	reporting       *fakeReporting // lazily created; see fake_reporting_test.go
+	reporting       *fakeReporting       // lazily created; see fake_reporting_test.go
+	listMembers     *fakeListMemberships // lazily created; see fake_list_membership_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -1136,6 +1137,10 @@ func (f *fakeHubSpot) deleteListOOB(listID string) {
 
 // listsRoute dispatches /crm/v3/lists[/{listId}[/{action}]].
 func (f *fakeHubSpot) listsRoute(w http.ResponseWriter, r *http.Request, rest []string) {
+	if isMembershipPath(rest) {
+		f.listMembershipsRoute(w, r, rest[0], rest[2:])
+		return
+	}
 	switch {
 	case len(rest) == 0 && r.Method == http.MethodPost:
 		f.createList(w, r)
