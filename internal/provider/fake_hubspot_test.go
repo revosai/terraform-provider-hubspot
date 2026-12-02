@@ -231,7 +231,8 @@ type fakeHubSpot struct {
 	flows           map[string]*fakeFlow                // flowId -> flow
 	owners          []*fakeOwner
 	portalID        int64
-	reporting       *fakeReporting // lazily created; see fake_reporting_test.go
+	reporting       *fakeReporting       // lazily created; see fake_reporting_test.go
+	listMembers     *fakeListMemberships // lazily created; see fake_list_membership_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -1127,6 +1128,14 @@ func (f *fakeHubSpot) deleteAssociationLabel(w http.ResponseWriter, _ *http.Requ
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// archiveListOOB deletes a list out of band the way the HubSpot UI does: it
+// stays readable with deletedAt set (restorable), unlike deleteListOOB.
+func (f *fakeHubSpot) archiveListOOB(listID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists[listID].Archived = true
+}
+
 // deleteListOOB simulates out-of-band deletion (for _disappears tests).
 func (f *fakeHubSpot) deleteListOOB(listID string) {
 	f.mu.Lock()
@@ -1136,6 +1145,10 @@ func (f *fakeHubSpot) deleteListOOB(listID string) {
 
 // listsRoute dispatches /crm/v3/lists[/{listId}[/{action}]].
 func (f *fakeHubSpot) listsRoute(w http.ResponseWriter, r *http.Request, rest []string) {
+	if isMembershipPath(rest) {
+		f.listMembershipsRoute(w, r, rest[0], rest[2:])
+		return
+	}
 	switch {
 	case len(rest) == 0 && r.Method == http.MethodPost:
 		f.createList(w, r)
@@ -1224,7 +1237,9 @@ func (f *fakeHubSpot) createList(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeHubSpot) getList(w http.ResponseWriter, r *http.Request, listID string) {
 	l := f.lists[listID]
-	if l == nil || l.Archived {
+	// A deleted list stays readable (restorable for 90 days) like the live
+	// API: 200 with deletedAt set, not 404. Only a purged list is a 404.
+	if l == nil {
 		writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "list not found")
 		return
 	}
@@ -1298,6 +1313,9 @@ func listResponse(l *fakeList, includeFilters bool) map[string]any {
 	}
 	if includeFilters && len(l.FilterBranch) > 0 {
 		out["filterBranch"] = l.FilterBranch
+	}
+	if l.Archived {
+		out["deletedAt"] = "2026-02-03T10:00:00.000Z"
 	}
 	return out
 }

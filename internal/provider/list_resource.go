@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -55,7 +56,13 @@ type listWire struct {
 	ObjectTypeID   string          `json:"objectTypeId,omitempty"`
 	ProcessingType string          `json:"processingType,omitempty"`
 	FilterBranch   json.RawMessage `json:"filterBranch,omitempty"`
+	// DeletedAt is set on a deleted list: HubSpot keeps serving it (GET 200)
+	// while it is restorable, for 90 days.
+	DeletedAt string `json:"deletedAt,omitempty"`
 }
+
+// deleted reports whether HubSpot has deleted the list.
+func (l listWire) deleted() bool { return l.DeletedAt != "" }
 
 type listEnvelope struct {
 	List listWire `json:"list"`
@@ -241,6 +248,12 @@ func (r *listResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		)
 		return
 	}
+	if out.List.deleted() {
+		// Deleted out of band (e.g. in the UI): still readable while
+		// restorable, but gone as far as this resource is concerned.
+		resp.State.RemoveResource(ctx)
+		return
+	}
 
 	state.ListID = types.StringValue(out.List.ListID)
 	state.ID = types.StringValue(out.List.ListID)
@@ -332,8 +345,45 @@ func (r *listResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 			"Unable to delete HubSpot list",
 			fmt.Sprintf("DELETE %s failed: %s", p, err),
 		)
+		return
 	}
+
+	// Confirming read: a deleted list stays readable (restorable for 90 days)
+	// but must come back with deletedAt set, or not at all.
+	var lastErr error
+	for attempt := 1; attempt <= listDeleteConfirmAttempts; attempt++ {
+		var out listEnvelope
+		err := r.client.Get(ctx, p, nil, &out)
+		switch {
+		case client.IsNotFound(err):
+			return
+		case err == nil && out.List.deleted():
+			return
+		case err == nil:
+			lastErr = fmt.Errorf("GET %s still returns the list without deletedAt", p)
+		default:
+			lastErr = fmt.Errorf("GET %s failed: %w", p, err)
+		}
+		if attempt < listDeleteConfirmAttempts {
+			select {
+			case <-ctx.Done():
+				resp.Diagnostics.AddError("Unable to confirm HubSpot list deletion", ctx.Err().Error())
+				return
+			case <-time.After(time.Duration(attempt) * listDeleteConfirmBackoff):
+			}
+		}
+	}
+	resp.Diagnostics.AddError(
+		"Unable to confirm HubSpot list deletion",
+		fmt.Sprintf("DELETE %s succeeded, but the list is not reported as deleted: %s", p, lastErr),
+	)
 }
+
+// The confirming read after DELETE retries briefly in case HubSpot lags.
+const (
+	listDeleteConfirmAttempts = 4
+	listDeleteConfirmBackoff  = 500 * time.Millisecond
+)
 
 func (r *listResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("list_id"), req.ID)...)

@@ -88,7 +88,18 @@ resource "hubspot_crm_record" "house_account" {
 - `object_type_id`, `processing_type` (DYNAMIC|MANUAL|SNAPSHOT) → RequiresReplace; SNAPSHOT filters are create-time-only (conditional RequiresReplace on `filter_branch`).
 - `filter_branch` = JSON passthrough with **semantic equality** custom type (HubSpot normalizes/reorders/injects defaults — the hardest normalization problem in the provider; budget for it). Typed filter blocks rejected for v1 (huge, evolving grammar).
 - Update: `update-list-name` / `update-list-filters` (replaces whole tree — matches Terraform). Delete restorable 90 days.
+- **A deleted list is still served** (verified on a real portal): `GET /crm/v3/lists/{id}` returns 200 with `deletedAt` set while the list is restorable, not 404. Read treats `deletedAt` as gone (remove from state); Delete does a confirming read that accepts a 404 or `deletedAt` (decision #5).
 - Never track DYNAMIC membership. `hubspot_list_membership` (separate resource, fixtures only) validates MANUAL/SNAPSHOT at plan time; read back membership after write.
+
+### `hubspot_list_membership`
+Static membership of a `MANUAL` or `SNAPSHOT` list, for fixtures and small curated lists (it puts record IDs in state — not for large or PII-heavy lists, decision #4).
+- `list_id` (req, RequiresReplace), `record_ids` (req set of numeric strings; may be empty). **Authoritative:** the resource owns the list's entire membership — members not in `record_ids` are removed on apply, and out-of-band additions show as drift. One `hubspot_list_membership` per list.
+- Plan-time: when `list_id` is known on create (or changes), `GET /crm/v3/lists/{id}` and error on a `DYNAMIC` list (membership is filter-computed) or a missing list. An unknown `list_id` (list created in the same apply) is checked at apply time instead.
+- Create/Update: read current membership (`GET …/memberships`, `limit=250`, `after` cursor), then one `PUT …/memberships/add-and-remove {recordIdsToAdd, recordIdsToRemove}` per chunk of the diff against the **server's** membership (not prior state). The response's `recordIdsMissing` (records that do not exist) is an error naming the IDs; state is read back and persisted first (decision #9). Note the API's response field is spelled `recordsIdsAdded`.
+- Read: GET the list first — a deleted list still serves its memberships, so a 404 **or** `deletedAt` on the list ⇒ remove from state (and the plan-time check treats `deletedAt` as missing); then page all memberships.
+- Destroy: `PUT …/memberships/remove` of the IDs in state (never `DELETE …/memberships`, which would also drop members added after the last refresh); a missing list is already gone.
+- Import: `{listId}`; `record_ids` becomes the current membership.
+- Scopes: `crm.lists.read` + `crm.lists.write`.
 
 ### `hubspot_webhook_settings` + `hubspot_webhook_subscription`
 - Settings is a per-app singleton (Create=Update=PUT; Delete clears targetUrl with a warning — no true delete). Subscription: only `active` is mutable; everything else RequiresReplace (cheap, non-destructive).
@@ -180,7 +191,7 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 |---|---|
 | property | archive (auto-purge ~90d; name locked meanwhile) |
 | object schema | soft-delete; hard delete only at 0 records |
-| list | delete (restorable 90d) |
+| list | delete (restorable 90d; still readable with `deletedAt`) + confirming read |
 | pipeline | true delete, guarded by validateReferencesBeforeDelete |
 | association label | true delete (strips label from all records) |
 | webhook subscription | true delete |

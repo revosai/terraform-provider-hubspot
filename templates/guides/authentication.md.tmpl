@@ -56,7 +56,8 @@ scopes you actually use — HubSpot evaluates schema scopes **per object type**.
 | `hubspot_object_schema` | `crm.schemas.custom.read`, `crm.schemas.custom.write` (Enterprise tier) |
 | `hubspot_pipeline` | `crm.pipelines.write` (+ the object write scope, e.g. `crm.objects.deals.write` / `crm.objects.tickets.write`) |
 | `hubspot_association_label` / `data.hubspot_association_labels` | the read/write schema scopes of **both** object types (custom labels require Professional/Enterprise) |
-| `hubspot_list` | `crm.lists.read`, `crm.lists.write` |
+| `hubspot_list`, `hubspot_list_membership` | `crm.lists.read`, `crm.lists.write` |
+| `hubspot_dashboard`, `hubspot_report` and their data sources | `reporting.full.read` + `reporting.full.write` (or `reporting.full.admin`); the portal must be enrolled in the Analytics Reporting API beta |
 | `hubspot_workflow` / `data.hubspot_workflow` | `automation` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
 | `data.hubspot_owner` | `crm.objects.owners.read` |

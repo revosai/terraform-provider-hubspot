@@ -22,6 +22,9 @@ returns an actionable error instead.
 | `hubspot_object_schema` | **Deletes** the object type and **all its records** | Destructive — gated behind `force_delete = true`; performed as a two-phase archive-then-purge. |
 | `hubspot_association_label` | **Deletes** the label | Removes the label from **every record association** that uses it — a potentially wide blast radius. HubSpot-defined labels cannot be deleted. |
 | `hubspot_list` | **Archives** the list | Restorable within 90 days. Only the list definition is affected; records are never deleted. |
+| `hubspot_list_membership` | **Removes** the records in `record_ids` from the list | The list and the records themselves are untouched; members added outside Terraform after the last refresh stay. |
+| `hubspot_dashboard` | **Archives** the dashboard | Restorable in HubSpot. The reports on it are not affected. |
+| `hubspot_report` | **Archives** the report | Restorable in HubSpot — imported reports too; use a `removed` block with `destroy = false` to stop managing one without archiving it. |
 | `hubspot_workflow` | **Deletes** the workflow (moves it to HubSpot's deleted state) | Enrolled objects are unenrolled. Restorable in the HubSpot UI within 90 days. |
 
 ## Common patterns

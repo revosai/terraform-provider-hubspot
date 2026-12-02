@@ -227,3 +227,23 @@ func TestAccList_disappears(t *testing.T) {
 		},
 	})
 }
+
+// TestAccList_deletedInUI: HubSpot keeps serving a list deleted in the UI
+// (200 with deletedAt set, restorable for 90 days). Refresh must treat it as
+// gone so the next plan re-creates it.
+func TestAccList_deletedInUI(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: manualListConfig(srv.URL, "VIP")},
+			{
+				PreConfig:          func() { f.archiveListOOB("1") },
+				Config:             manualListConfig(srv.URL, "VIP"),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
