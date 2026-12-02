@@ -218,6 +218,9 @@ type fakeFlow struct {
 	ObjectTypeID string
 	IsEnabled    bool
 	Extra        map[string]any
+	// putLag is how many more PUTs this flow rejects with HubSpot's transient
+	// create→update 404 (armed from fakeHubSpot.flowUpdateLag at create).
+	putLag int
 }
 
 type fakeHubSpot struct {
@@ -251,6 +254,12 @@ type fakeHubSpot struct {
 	schemaReadLag int
 	schemaStale   map[string]*fakeSchemaStale // objectTypeId -> stale generation
 	schemaWrites  int                         // monotonic updatedAt source
+
+	// flowUpdateLag emulates the Automation v4 (beta) create→update lag: a
+	// flow created while this is N > 0 answers its first N PUTs with 404
+	// "Existing CRM object not found for flowId: … during update request",
+	// although GETs of the same flow succeed (0 = updates are consistent).
+	flowUpdateLag int
 }
 
 // fakeSchemaStale is a pre-write cache generation served interleaved with
@@ -1357,6 +1366,17 @@ func (f *fakeHubSpot) bumpFlowRevisionOOB(flowID string) {
 	}
 }
 
+// flowPutLagRemaining returns how many lagged (404) PUTs the flow still has
+// to serve, so tests can assert the provider actually retried through them.
+func (f *fakeHubSpot) flowPutLagRemaining(flowID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if fl := f.flows[flowID]; fl != nil {
+		return fl.putLag
+	}
+	return 0
+}
+
 // flowRevision returns the flow's current revisionId (0 if missing), so
 // tests can assert optimistic-lock bookkeeping.
 func (f *fakeHubSpot) flowRevision(flowID string) int64 {
@@ -1505,6 +1525,7 @@ func (f *fakeHubSpot) createFlow(w http.ResponseWriter, r *http.Request) {
 		ObjectTypeID: objectTypeID,
 		IsEnabled:    isEnabled,
 		Extra:        extra,
+		putLag:       f.flowUpdateLag,
 	}
 	f.flows[fl.ID] = fl
 	writeJSON(w, http.StatusCreated, flowResponse(fl))
@@ -1561,6 +1582,14 @@ func (f *fakeHubSpot) flowByID(w http.ResponseWriter, r *http.Request, id string
 	case http.MethodPut:
 		if fl == nil {
 			writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "flow not found")
+			return
+		}
+		if fl.putLag > 0 {
+			// Create→update lag: the flow exists (GET serves it) but the
+			// update path does not see it yet.
+			fl.putLag--
+			writeHubSpotError(w, http.StatusNotFound, "NOT_FOUND",
+				fmt.Sprintf("Existing CRM object not found for flowId: %s during update request", id))
 			return
 		}
 		raw, err := io.ReadAll(r.Body)
