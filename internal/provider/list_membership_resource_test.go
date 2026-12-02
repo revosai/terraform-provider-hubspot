@@ -368,3 +368,25 @@ func TestAccListMembership_listIDRequiresReplace(t *testing.T) {
 		},
 	})
 }
+
+// TestAccListMembership_listDeletedInUI: a list deleted in the UI stays
+// readable with deletedAt set and its memberships are still served, so the
+// membership must notice the deletion via the list itself: refresh drops it
+// and re-creating it is a plan-time error.
+func TestAccListMembership_listDeletedInUI(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.seedRecords("0-2", "101")
+	listID := f.seedList("Fixtures", "0-2", "MANUAL")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: seededListMembershipConfig(srv.URL, listID, "101")},
+			{
+				PreConfig:   func() { f.archiveListOOB(listID) },
+				Config:      seededListMembershipConfig(srv.URL, listID, "101"),
+				ExpectError: regexp.MustCompile(`(?s)list\s+` + listID + `\s+not\s+found.*deleted`),
+			},
+		},
+	})
+}

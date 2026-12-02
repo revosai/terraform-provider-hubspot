@@ -12,7 +12,8 @@ package provider_test
 //   - the response field spelled "recordsIdsAdded" (sic) as in the real API,
 //   - membership reads ordered by record ID, limit default 100 / max 250, with
 //     an `after` cursor,
-//   - 404 for a missing or archived (deleted) list.
+//   - 404 for a missing (purged) list. A deleted list's memberships stay
+//     readable, so a deleted list must be detected via the list's deletedAt.
 
 import (
 	"encoding/json"
@@ -122,7 +123,7 @@ func sortedRecordIDs(set map[string]bool) []string {
 // caller holds f.mu.
 func (f *fakeHubSpot) listMembershipsRoute(w http.ResponseWriter, r *http.Request, listID string, rest []string) {
 	l := f.lists[listID]
-	if l == nil || l.Archived {
+	if l == nil || (l.Archived && r.Method != http.MethodGet) {
 		writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "list "+listID+" not found")
 		return
 	}
