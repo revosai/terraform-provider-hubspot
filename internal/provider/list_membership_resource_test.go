@@ -197,7 +197,7 @@ func TestAccListMembership_dynamicListRejectedAtPlan(t *testing.T) {
 		Steps: []resource.TestStep{{
 			Config:      seededListMembershipConfig(srv.URL, listID, "1"),
 			PlanOnly:    true,
-			ExpectError: regexp.MustCompile(`(?s)DYNAMIC.*MANUAL or SNAPSHOT`),
+			ExpectError: regexp.MustCompile(`(?s)DYNAMIC.*MANUAL\s+or\s+SNAPSHOT`),
 		}},
 	})
 	if n := len(f.membershipRequests()); n != 0 {
@@ -231,7 +231,7 @@ resource "hubspot_list_membership" "test" {
   record_ids = ["1"]
 }
 `,
-			ExpectError: regexp.MustCompile(`(?s)MANUAL or SNAPSHOT`),
+			ExpectError: regexp.MustCompile(`(?s)MANUAL\s+or\s+SNAPSHOT`),
 		}},
 	})
 }
@@ -249,7 +249,7 @@ func TestAccListMembership_missingRecords(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config:      seededListMembershipConfig(srv.URL, listID, "101", "999"),
-				ExpectError: regexp.MustCompile(`(?s)do not exist.*999`),
+				ExpectError: regexp.MustCompile(`(?s)do\s+not\s+exist.*999`),
 			},
 			{
 				Config: seededListMembershipConfig(srv.URL, listID, "101", "102"),
@@ -274,7 +274,7 @@ func TestAccListMembership_listDeleted(t *testing.T) {
 			{
 				PreConfig:   func() { f.deleteListOOB(listID) },
 				Config:      seededListMembershipConfig(srv.URL, listID, "101"),
-				ExpectError: regexp.MustCompile(`(?s)list ` + listID + ` (was )?not found`),
+				ExpectError: regexp.MustCompile(`(?s)list\s+` + listID + `\s+not\s+found`),
 			},
 		},
 	})

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (Unreleased)
+
+FEATURES:
+
+* **New Resource:** `hubspot_list_membership` — manage the membership of a `MANUAL` or `SNAPSHOT` list as an authoritative set of record IDs (fixtures and small curated lists). Diffs are computed against HubSpot's current membership, so records added in the UI show as drift; `DYNAMIC` and missing lists are rejected at plan time; record IDs that do not exist are reported by ID; destroy removes only the managed records; import by list ID
+
 ## 0.3.1 (October 13, 2026)
 
 BUG FIXES:

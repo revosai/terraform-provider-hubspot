@@ -136,6 +136,7 @@ func (p *HubSpotProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewObjectSchemaResource,
 		NewAssociationLabelResource,
 		NewListResource,
+		NewListMembershipResource,
 		NewWorkflowResource,
 		NewDashboardResource,
 		NewReportResource,
