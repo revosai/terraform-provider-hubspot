@@ -128,6 +128,49 @@ func TestAccPropertyGroup_disappears(t *testing.T) {
 	})
 }
 
+// TestAccPropertyGroup_staleReadNotFound pins the fix for HubSpot's
+// eventually consistent group reads: a GET seconds after the create can 404
+// for a group that still exists. TestAccReal_propertyLifecycle hit this in
+// step 3. Refresh dropped the group from state, the plan re-created it, and
+// the POST failed with 409 GROUP_EXISTS (the sweeper later found the group
+// alive). A refresh must confirm a 404 before treating the group as deleted.
+func TestAccPropertyGroup_staleReadNotFound(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: propertyGroupConfig(srv.URL, "lagging_group", "Lagging Group"),
+			},
+			{
+				// The next two reads are stale 404s. The label change must
+				// plan as an in-place update, not a re-create.
+				PreConfig: func() { f.serveStaleGroupReads("contacts", "lagging_group", 2) },
+				Config:    propertyGroupConfig(srv.URL, "lagging_group", "Lagging Group v2"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("hubspot_property_group.test", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					func(_ *terraform.State) error {
+						if got := f.staleGroupReadsRemaining("contacts", "lagging_group"); got != 0 {
+							return fmt.Errorf("group still has %d stale reads to serve; refresh did not re-read through them", got)
+						}
+						return nil
+					},
+					checkPropertyGroupExists(srv.URL, "lagging_group"),
+				),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue("hubspot_property_group.test",
+						tfjsonpath.New("label"), knownvalue.StringExact("Lagging Group v2")),
+				},
+			},
+		},
+	})
+}
+
 func TestAccPropertyGroup_replaceOnRename(t *testing.T) {
 	_, srv := newFakeHubSpot(t)
 

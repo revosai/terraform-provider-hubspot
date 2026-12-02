@@ -255,6 +255,11 @@ type fakeHubSpot struct {
 	schemaStale   map[string]*fakeSchemaStale // objectTypeId -> stale generation
 	schemaWrites  int                         // monotonic updatedAt source
 
+	// staleGroupReads emulates HubSpot's eventually consistent property-group
+	// reads: the next N GETs of a live group ("objectType/name" -> N) answer
+	// 404 exactly as if it were deleted (see serveStaleGroupReads).
+	staleGroupReads map[string]int
+
 	// flowUpdateLag emulates the Automation v4 (beta) create→update lag: a
 	// flow created while this is N > 0 answers its first N PUTs with 404
 	// "Existing CRM object not found for flowId: … during update request",
@@ -308,6 +313,27 @@ func (f *fakeHubSpot) deleteGroup(objectType, name string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.groups[objectType], name)
+}
+
+// serveStaleGroupReads makes the next n GETs of a live group 404 with the
+// same body a deleted group gets, mirroring the stale read HubSpot served ~3 s
+// after a create in TestAccReal_propertyLifecycle (the group was still live:
+// the sweeper deleted it afterwards).
+func (f *fakeHubSpot) serveStaleGroupReads(objectType, name string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.staleGroupReads == nil {
+		f.staleGroupReads = map[string]int{}
+	}
+	f.staleGroupReads[objectType+"/"+name] = n
+}
+
+// staleGroupReadsRemaining reports how many stale 404s the group still has to
+// serve, so tests can assert the provider actually read through them.
+func (f *fakeHubSpot) staleGroupReadsRemaining(objectType, name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.staleGroupReads[objectType+"/"+name]
 }
 
 // deletePipeline simulates out-of-band deletion (for _disappears tests).
@@ -451,6 +477,12 @@ func (f *fakeHubSpot) groupByName(w http.ResponseWriter, r *http.Request, object
 	switch r.Method {
 	case http.MethodGet:
 		if g == nil {
+			writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "group not found")
+			return
+		}
+		if key := objectType + "/" + name; f.staleGroupReads[key] > 0 {
+			// Stale read: indistinguishable from a deleted group.
+			f.staleGroupReads[key]--
 			writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "group not found")
 			return
 		}
