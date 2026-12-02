@@ -174,7 +174,7 @@ func (r *listMembershipResource) ModifyPlan(ctx context.Context, req resource.Mo
 	listID := plan.ListID.ValueString()
 	processingType, err := r.listProcessingType(ctx, listID)
 	switch {
-	case client.IsNotFound(err):
+	case client.IsNotFound(err) || errors.Is(err, errListDeleted):
 		resp.Diagnostics.AddAttributeError(path.Root("list_id"), "HubSpot list not found",
 			fmt.Sprintf("list %s not found: it does not exist or was deleted.", listID))
 	case err != nil:
@@ -192,10 +192,19 @@ func dynamicListDetail(listID, processingType string) string {
 		"hubspot_list instead.", listID, processingType)
 }
 
+// errListDeleted: the list exists but is deleted (deletedAt set). HubSpot
+// keeps serving a deleted list, and its memberships, while it is restorable.
+var errListDeleted = errors.New("list is deleted")
+
+// listProcessingType returns the processing type of a live list, a 404 error
+// for a missing list, or errListDeleted.
 func (r *listMembershipResource) listProcessingType(ctx context.Context, listID string) (string, error) {
 	var out listEnvelope
 	if err := r.client.Get(ctx, "crm/v3/lists/"+url.PathEscape(listID), nil, &out); err != nil {
 		return "", err
+	}
+	if out.List.deleted() {
+		return "", errListDeleted
 	}
 	return out.List.ProcessingType, nil
 }
@@ -429,10 +438,20 @@ func (r *listMembershipResource) Read(ctx context.Context, req resource.ReadRequ
 		return
 	}
 	listID := state.ListID.ValueString()
+	// A deleted list still serves its memberships, so check the list itself.
+	if _, err := r.listProcessingType(ctx, listID); err != nil {
+		if client.IsNotFound(err) || errors.Is(err, errListDeleted) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		resp.Diagnostics.AddError("Unable to read HubSpot list",
+			fmt.Sprintf("GET /crm/v3/lists/%s failed: %s", listID, err))
+		return
+	}
 	ids, err := r.readMembers(ctx, listID)
 	if err != nil {
 		if client.IsNotFound(err) {
-			resp.State.RemoveResource(ctx) // the list was deleted
+			resp.State.RemoveResource(ctx) // the list was purged
 			return
 		}
 		resp.Diagnostics.AddError("Unable to read HubSpot list membership", membershipErrorDetail("GET", listID, "", err))

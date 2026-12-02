@@ -141,7 +141,8 @@ func TestAccReal_listMembershipLifecycle(t *testing.T) {
 	})
 }
 
-// checkRealListsDestroyed confirms every hubspot_list in state is gone.
+// checkRealListsDestroyed confirms every hubspot_list in state is deleted:
+// a 404, or (while it is restorable, for 90 days) a 200 with deletedAt set.
 func checkRealListsDestroyed(s *terraform.State) error {
 	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
 	if token == "" {
@@ -151,12 +152,22 @@ func checkRealListsDestroyed(s *terraform.State) error {
 		if rs.Type != "hubspot_list" {
 			continue
 		}
-		status, err := realAPIStatus(token, "/crm/v3/lists/"+url.PathEscape(rs.Primary.ID))
+		var out struct {
+			List struct {
+				DeletedAt string `json:"deletedAt"`
+			} `json:"list"`
+		}
+		status, errBody, err := realAPIJSON(token, http.MethodGet, "/crm/v3/lists/"+url.PathEscape(rs.Primary.ID), nil, &out)
 		if err != nil {
 			return fmt.Errorf("%s: checking destroy: %w", addr, err)
 		}
-		if status != http.StatusNotFound {
-			return fmt.Errorf("%s: list %s still exists after destroy (status %d)", addr, rs.Primary.ID, status)
+		switch {
+		case status == http.StatusNotFound:
+		case status == http.StatusOK && out.List.DeletedAt != "":
+		case status == http.StatusOK:
+			return fmt.Errorf("%s: list %s still exists after destroy (no deletedAt)", addr, rs.Primary.ID)
+		default:
+			return fmt.Errorf("%s: checking destroy of list %s: status %d: %s", addr, rs.Primary.ID, status, errBody)
 		}
 	}
 	return nil

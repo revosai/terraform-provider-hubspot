@@ -6,6 +6,10 @@ FEATURES:
 
 * **New Resource:** `hubspot_list_membership` — manage the membership of a `MANUAL` or `SNAPSHOT` list as an authoritative set of record IDs (fixtures and small curated lists). Diffs are computed against HubSpot's current membership, so records added in the UI show as drift; `DYNAMIC` and missing lists are rejected at plan time; record IDs that do not exist are reported by ID; destroy removes only the managed records; import by list ID
 
+BUG FIXES:
+
+* `hubspot_list`: a list deleted outside Terraform (e.g. in the HubSpot UI) is now detected. HubSpot keeps serving a deleted list with `deletedAt` set while it is restorable, so refresh used to keep it in state and never plan a re-create. Destroy now also confirms the list is reported as deleted
+
 ## 0.3.1 (October 13, 2026)
 
 BUG FIXES:
