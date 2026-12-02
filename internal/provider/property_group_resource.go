@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -175,11 +176,11 @@ func (r *propertyGroupResource) Read(ctx context.Context, req resource.ReadReque
 		return
 	}
 
-	var got propertyGroupAPI
-	err := r.client.Get(ctx, groupPath(state.ObjectType.ValueString(), state.Name.ValueString()), nil, &got)
+	got, err := r.getGroupConfirmingNotFound(ctx, groupPath(state.ObjectType.ValueString(), state.Name.ValueString()))
 	if err != nil {
 		if client.IsNotFound(err) {
-			// Deleted out-of-band: drop from state so Terraform plans a recreate.
+			// Deleted out-of-band (confirmed): drop from state so Terraform
+			// plans a recreate.
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -193,6 +194,35 @@ func (r *propertyGroupResource) Read(ctx context.Context, req resource.ReadReque
 
 	state.setFromAPI(got)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+// HubSpot's property-group reads are eventually consistent: a GET seconds
+// after the create can 404 for a group that exists. Read only trusts a 404
+// that repeats over this many reads, waiting attempt × groupNotFoundBackoff
+// between them. Dropping a live group from state would make Terraform
+// re-create it, which fails with 409 GROUP_EXISTS and leaks the group.
+const (
+	groupNotFoundAttempts = 4
+	groupNotFoundBackoff  = 500 * time.Millisecond
+)
+
+// getGroupConfirmingNotFound GETs the group at p, re-reading on 404 until a
+// read succeeds or the 404 has repeated groupNotFoundAttempts times. If ctx
+// ends while confirming, it returns ctx's error rather than the unconfirmed
+// 404, so the caller never drops a group on a single stale read.
+func (r *propertyGroupResource) getGroupConfirmingNotFound(ctx context.Context, p string) (propertyGroupAPI, error) {
+	for attempt := 1; ; attempt++ {
+		var got propertyGroupAPI
+		err := r.client.Get(ctx, p, nil, &got)
+		if err == nil || !client.IsNotFound(err) || attempt >= groupNotFoundAttempts {
+			return got, err
+		}
+		select {
+		case <-ctx.Done():
+			return got, fmt.Errorf("confirming that GET %s returns 404: %w", p, ctx.Err())
+		case <-time.After(time.Duration(attempt) * groupNotFoundBackoff):
+		}
+	}
 }
 
 func (r *propertyGroupResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {

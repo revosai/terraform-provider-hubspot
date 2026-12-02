@@ -5,6 +5,7 @@ package provider_test
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -215,6 +216,80 @@ func TestAccWorkflow_concurrentEditAbsorbed(t *testing.T) {
 					}
 					return nil
 				},
+			},
+		},
+	})
+}
+
+// TestAccWorkflow_updateLagAfterCreate pins the fix for HubSpot's
+// create→update lag on the Automation v4 beta: seconds after a create, a PUT
+// to the flow can 404 ("Existing CRM object not found for flowId: … during
+// update request") even though the GET that fetched its revisionId just
+// succeeded. Seen once in TestAccReal_workflowLifecycle step 3. The update
+// must retry GET-then-PUT through the lag instead of failing the apply.
+func TestAccWorkflow_updateLagAfterCreate(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.flowUpdateLag = 2 // the first two PUTs to each new flow 404
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: contactWorkflowConfig(srv.URL, "Lagging", 5, false),
+			},
+			{
+				Config: contactWorkflowConfig(srv.URL, "Lagging", 10, false),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("hubspot_workflow.test", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: func(_ *terraform.State) error {
+					if got := f.flowPutLagRemaining("1"); got != 0 {
+						return fmt.Errorf("flow still has %d lagged PUTs to serve; the update did not retry through them", got)
+					}
+					body := string(f.lastFlowPutBody())
+					if !strings.Contains(body, `"revisionId":"1"`) {
+						return fmt.Errorf("flow PUT did not carry the current revisionId, body: %s", body)
+					}
+					if got := f.flowRevision("1"); got != 2 {
+						return fmt.Errorf("flow revision after update = %d, want 2", got)
+					}
+					return nil
+				},
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue("hubspot_workflow.test",
+						tfjsonpath.New("revision_id"), knownvalue.StringExact("2")),
+				},
+			},
+			{
+				// The retried update converged: an identical config plans empty.
+				Config: contactWorkflowConfig(srv.URL, "Lagging", 10, false),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
+// TestAccWorkflow_updateLagRetryIsBounded pins that the create→update lag
+// retry gives up: a flow whose PUTs keep returning 404 fails the apply with
+// the underlying error rather than retrying forever.
+func TestAccWorkflow_updateLagRetryIsBounded(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.flowUpdateLag = 100 // far beyond the retry budget
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: contactWorkflowConfig(srv.URL, "Never visible", 5, false),
+			},
+			{
+				Config: contactWorkflowConfig(srv.URL, "Never visible", 10, false),
+				ExpectError: regexp.MustCompile(`(?s)Existing CRM\s+object not found for flowId: 1 during update request.*` +
+					`still\s+failing\s+after\s+4\s+attempts`),
 			},
 		},
 	})
