@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
@@ -18,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 
 	"github.com/revosai/terraform-provider-hubspot/internal/client"
+	"github.com/revosai/terraform-provider-hubspot/internal/hscli"
 )
 
 const defaultBaseURL = "https://api.hubapi.com"
@@ -40,8 +42,10 @@ func New(version string) func() provider.Provider {
 
 // HubSpotProviderModel maps the provider configuration block.
 type HubSpotProviderModel struct {
-	AccessToken types.String `tfsdk:"access_token"`
-	BaseURL     types.String `tfsdk:"base_url"`
+	AccessToken  types.String `tfsdk:"access_token"`
+	BaseURL      types.String `tfsdk:"base_url"`
+	UseHSCLI     types.Bool   `tfsdk:"use_hs_cli"`
+	HSCLIAccount types.String `tfsdk:"hs_cli_account"`
 }
 
 func (p *HubSpotProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -68,6 +72,26 @@ func (p *HubSpotProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 				MarkdownDescription: "HubSpot API base URL. Defaults to `https://api.hubapi.com`. May also be " +
 					"set via the `HUBSPOT_BASE_URL` environment variable. Override only for testing.",
 			},
+			"use_hs_cli": schema.BoolAttribute{
+				Optional: true,
+				MarkdownDescription: "Authenticate as the user logged in with the HubSpot CLI (`hs account auth`): the " +
+					"provider exchanges the personal access key in `~/.hscli/config.yml` for short-lived access " +
+					"tokens, as the CLI does. Conflicts with `access_token`, and takes precedence over the " +
+					"`HUBSPOT_ACCESS_TOKEN` environment variable. May also be set via the `HUBSPOT_USE_HS_CLI` " +
+					"environment variable, which is ignored when the provider block sets `access_token` or " +
+					"`use_hs_cli`. Meant for local, interactive runs only: the key exchange is an " +
+					"undocumented HubSpot endpoint that can change without notice, HubSpot does not accept the " +
+					"resulting user-level token on every API (`hubspot_pipeline` needs a service key), and most " +
+					"resources are unverified with it. See \"CLI login limitations\" in the Authentication and " +
+					"scopes guide.",
+			},
+			"hs_cli_account": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "The HubSpot CLI account to use with `use_hs_cli`, by name or account ID. " +
+					"Defaults to the CLI's default account (`hs account use`). May also be set via the " +
+					"`HUBSPOT_HS_CLI_ACCOUNT` environment variable, which is ignored when the HubSpot CLI login " +
+					"is not in use. Setting `hs_cli_account` in the provider block without `use_hs_cli` is an error.",
+			},
 		},
 	}
 }
@@ -90,16 +114,11 @@ func (p *HubSpotProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return
 	}
 
-	accessToken := os.Getenv("HUBSPOT_ACCESS_TOKEN")
-	if !config.AccessToken.IsNull() {
-		accessToken = config.AccessToken.ValueString()
-	}
-	if accessToken == "" {
-		resp.Diagnostics.AddAttributeError(
-			path.Root("access_token"),
-			"Missing HubSpot access token",
-			"Set the access_token provider attribute or the HUBSPOT_ACCESS_TOKEN environment variable to a "+
-				"HubSpot private app access token.",
+	if config.UseHSCLI.IsUnknown() || config.HSCLIAccount.IsUnknown() {
+		resp.Diagnostics.AddError(
+			"Unknown HubSpot CLI settings",
+			"use_hs_cli and hs_cli_account must be known when the provider is configured. Set static values or "+
+				"use the HUBSPOT_USE_HS_CLI and HUBSPOT_HS_CLI_ACCOUNT environment variables.",
 		)
 		return
 	}
@@ -112,13 +131,101 @@ func (p *HubSpotProvider) Configure(ctx context.Context, req provider.ConfigureR
 		baseURL = defaultBaseURL
 	}
 
+	// Credential precedence. A value in the provider block always wins over
+	// the environment, and the HubSpot CLI environment variables are only
+	// consulted when they can apply:
+	//   1. access_token in the provider block (use_hs_cli = true next to it
+	//      is a conflict);
+	//   2. use_hs_cli in the provider block, else HUBSPOT_USE_HS_CLI;
+	//   3. HUBSPOT_ACCESS_TOKEN.
+	// HUBSPOT_HS_CLI_ACCOUNT only picks the account for a CLI login, so it
+	// is ignored when the CLI login is not in use.
+	tokenInConfig := !config.AccessToken.IsNull()
+	if tokenInConfig && config.UseHSCLI.ValueBool() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("use_hs_cli"),
+			"Conflicting HubSpot credentials",
+			"Set either access_token or use_hs_cli, not both.",
+		)
+		return
+	}
+
+	useHSCLI := false
+	switch {
+	case tokenInConfig:
+		// An explicit token wins over HUBSPOT_USE_HS_CLI.
+	case !config.UseHSCLI.IsNull():
+		useHSCLI = config.UseHSCLI.ValueBool()
+	default:
+		if v := os.Getenv("HUBSPOT_USE_HS_CLI"); v != "" {
+			parsed, err := strconv.ParseBool(v)
+			if err != nil {
+				resp.Diagnostics.AddAttributeError(path.Root("use_hs_cli"), "Invalid HUBSPOT_USE_HS_CLI",
+					"HUBSPOT_USE_HS_CLI must be true or false, not "+strconv.Quote(v)+".")
+				return
+			}
+			useHSCLI = parsed
+		}
+	}
+
+	clientConfig := client.Config{
+		BaseURL:   baseURL,
+		UserAgent: "terraform-provider-hubspot/" + p.version,
+	}
+	if useHSCLI {
+		hsCLIAccount := os.Getenv("HUBSPOT_HS_CLI_ACCOUNT")
+		if !config.HSCLIAccount.IsNull() {
+			hsCLIAccount = config.HSCLIAccount.ValueString()
+		}
+		configPath, err := hscli.DefaultConfigPath()
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("use_hs_cli"), "Unable to find the HubSpot CLI login", err.Error())
+			return
+		}
+		account, err := hscli.LoadAccount(configPath, hsCLIAccount)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("hs_cli_account"), "Unable to use the HubSpot CLI login", err.Error())
+			return
+		}
+		tokenSource := hscli.NewTokenSource(baseURL, account, nil)
+		// Exchange the key now, so an expired or revoked login fails here
+		// rather than in the first resource to make a request.
+		if _, err := tokenSource.Token(ctx); err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("use_hs_cli"), "Unable to use the HubSpot CLI login", err.Error())
+			return
+		}
+		clientConfig.TokenSource = tokenSource
+	} else {
+		// Only hs_cli_account in the provider block is a mistake here; the
+		// environment variable may be exported for other configurations.
+		if !config.HSCLIAccount.IsNull() {
+			detail := "hs_cli_account is set but use_hs_cli is not; set use_hs_cli = true to authenticate with the HubSpot CLI login."
+			if tokenInConfig {
+				detail = "hs_cli_account is set but use_hs_cli is not, and access_token is set; hs_cli_account only applies to " +
+					"the HubSpot CLI login. Remove hs_cli_account, or replace access_token with use_hs_cli = true."
+			}
+			resp.Diagnostics.AddAttributeError(path.Root("hs_cli_account"), "HubSpot CLI account without use_hs_cli", detail)
+			return
+		}
+		accessToken := os.Getenv("HUBSPOT_ACCESS_TOKEN")
+		if tokenInConfig {
+			accessToken = config.AccessToken.ValueString()
+		}
+		if accessToken == "" {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("access_token"),
+				"Missing HubSpot access token",
+				"Set the access_token provider attribute or the HUBSPOT_ACCESS_TOKEN environment variable to a "+
+					"HubSpot private app access token, or set use_hs_cli to authenticate with the HubSpot CLI login.",
+			)
+			return
+		}
+		clientConfig.AccessToken = accessToken
+	}
+
 	client.DebugLogger = tflog.Debug
 
-	c, err := client.New(client.Config{
-		BaseURL:     baseURL,
-		AccessToken: accessToken,
-		UserAgent:   "terraform-provider-hubspot/" + p.version,
-	})
+	c, err := client.New(clientConfig)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to create HubSpot API client", err.Error())
 		return
