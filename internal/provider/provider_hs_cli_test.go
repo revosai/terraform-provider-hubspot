@@ -138,3 +138,72 @@ data "hubspot_portal" "current" {}
 		},
 	})
 }
+
+// staticTokenConfig authenticates with access_token in the provider block.
+func staticTokenConfig(baseURL string) string {
+	return fmt.Sprintf(`
+provider "hubspot" {
+  base_url     = %q
+  access_token = "pat-na1-00000000-0000-0000-0000-000000000000"
+}
+data "hubspot_portal" "current" {}
+`, baseURL)
+}
+
+// The two tests below pin the precedence between the HubSpot CLI environment
+// variables and other credentials. The fake accepts no CLI key in them, so a
+// key exchange would fail at configure: a passing step proves the static
+// token was used and the CLI login was never attempted.
+
+// TestAccProvider_hsCLIAccountEnvIgnoredWithoutCLILogin covers a developer who
+// exports HUBSPOT_HS_CLI_ACCOUNT in their shell and then runs a configuration
+// that authenticates with a token. The variable only picks the account for a
+// CLI login, so it must be ignored, not reported as hs_cli_account without
+// use_hs_cli.
+func TestAccProvider_hsCLIAccountEnvIgnoredWithoutCLILogin(t *testing.T) {
+	_, srv := newFakeHubSpot(t)
+	writeHSCLIConfig(t)
+	t.Setenv("HUBSPOT_HS_CLI_ACCOUNT", "sandbox")
+	t.Setenv("HUBSPOT_ACCESS_TOKEN", "pat-na1-test")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				// Token in the provider block.
+				Config:            staticTokenConfig(srv.URL),
+				ConfigStateChecks: portalChecks(),
+			},
+			{
+				// Token from HUBSPOT_ACCESS_TOKEN.
+				Config: fmt.Sprintf(`
+provider "hubspot" {
+  base_url = %q
+}
+data "hubspot_portal" "current" {}
+`, srv.URL),
+				ConfigStateChecks: portalChecks(),
+			},
+		},
+	})
+}
+
+// TestAccProvider_accessTokenInConfigBeatsHSCLIEnv covers a developer who
+// exports HUBSPOT_USE_HS_CLI=true and then runs a configuration that sets
+// access_token explicitly. The provider block wins over the environment, as
+// it does for every other argument; it is not a credential conflict.
+func TestAccProvider_accessTokenInConfigBeatsHSCLIEnv(t *testing.T) {
+	_, srv := newFakeHubSpot(t)
+	writeHSCLIConfig(t)
+	t.Setenv("HUBSPOT_USE_HS_CLI", "true")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:            staticTokenConfig(srv.URL),
+				ConfigStateChecks: portalChecks(),
+			},
+		},
+	})
+}
