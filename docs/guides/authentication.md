@@ -80,6 +80,11 @@ are safe to export in your shell:
 
 ### CLI login limitations
 
+HubSpot does not officially support this way of authenticating a third-party
+tool. It is a convenience for local work, so use it with caution. The same
+goes for AI agents and scripts running on your machine: with `use_hs_cli`
+they act as you, with your HubSpot permissions.
+
 Read these before relying on `use_hs_cli`:
 
 - **Local runs only.** Use it for interactive runs on a developer's own

@@ -1,6 +1,6 @@
 # Resource Model Design
 
-Target: Go, terraform-plugin-framework (protocol v6). Auth: HubSpot Private App token; optional developer-account key for public-app webhook resources.
+Target: Go, terraform-plugin-framework (protocol v6). Auth: HubSpot `pat-` token (service key or private app); an opt-in, unofficial HubSpot CLI login for local runs (§4); optional developer-account key for public-app webhook resources.
 
 ## 0. Design principles
 
@@ -172,6 +172,8 @@ Wire mapping: dashboards carry `specificPermissions` as an **array** of `{permis
 ```hcl
 provider "hubspot" {
   access_token      = var.hubspot_token   # env HUBSPOT_ACCESS_TOKEN; sensitive
+  use_hs_cli        = false               # env HUBSPOT_USE_HS_CLI; opt-in, unofficial, local runs only (see below)
+  hs_cli_account    = "my-sandbox"        # env HUBSPOT_HS_CLI_ACCOUNT; CLI account name or ID, only with use_hs_cli
   developer_api_key = var.dev_key         # optional; webhook resources only
   base_url          = "https://api.hubapi.com"  # override for mocking
   rate_limit {
@@ -184,6 +186,37 @@ provider "hubspot" {
 ```
 
 Validate token at Configure with `GET /account-info/v3/details` (cache `portal_id`). OAuth-app tokens out of scope for v1. Support provider aliases (multi-portal sandbox→prod promotion is the headline use case) with per-alias rate limiters.
+
+- **HubSpot CLI login (`use_hs_cli`): shipped in 0.4 as an opt-in, unofficial convenience.**
+
+  > ⚠️ **Not officially supported by HubSpot.** It is a convenient way to run Terraform or OpenTofu locally as yourself, and it can break without notice. Users and agents must use it with caution: whoever runs it acts as the logged-in person, with that person's HubSpot permissions.
+
+  *What it does.* With `use_hs_cli = true` the provider reads the personal access key that `hs account auth` stores in `~/.hscli/config.yml`, exchanges it at `POST /localdevauth/v1/auth/refresh?portalId=…` for an access token, keeps the token in memory, and renews it five minutes before it expires (the CLI's own margin). `hs_cli_account` picks the account by name or ID and defaults to the CLI's default account. The client takes a `TokenSource`; a static `access_token` is a source that never changes.
+
+  *Why it exists.* Creating a service key or private app takes a super admin, so teams end up sharing one long-lived `pat-` token for local runs. Per-user, short-lived credentials for interactive use are what AWS, Google and OWASP recommend, and other providers offer a CLI login for the same reason (azurerm: the Azure CLI "when running Terraform locally", a service principal in CI).
+
+  *Why it needs caution.*
+  - **No official support.** The exchange endpoint is the HubSpot CLI's own. It is absent from HubSpot's public API reference and appears only in the open-source `@hubspot/local-dev-lib`. HubSpot documents personal access keys as a credential "for the HubSpot CLI and local development tools". Its Developer Terms (§4.A.2) say undocumented interfaces are used at your own risk and that you must tell your users so, which is why the registry docs carry the warning.
+  - **No precedent for the mechanism.** The providers we checked either ask the CLI for a token (azurerm, GitHub, Databricks) or read a documented credential format through the vendor's library (Google, AWS, Vault). azurerm used to parse the Azure CLI's token cache and replaced that with `az account get-access-token` in v1.20.0; the cache format later changed and broke tools that still read it. The HubSpot CLI has no command that prints a token, so that safer route is not available. The CLI's config file has already moved once (CLI 7.4.0).
+  - **User-level token.** HubSpot rejects it on some account-level endpoints: the pipelines API answers 403. Only reads of account details, properties, property groups, custom object schemas and association labels are confirmed on a real portal.
+
+  *Rules.*
+  1. Opt-in only. Never a default, and never a silent fallback when no token is set.
+  2. Local, interactive runs only. CI, releases and the real-portal tests stay on a `pat-` token. Hermetic tests cover the CLI login against the fake.
+  3. `pat-` remains the reference mode. Every resource must work with it, and nothing may depend on a CLI login.
+  4. Precedence: the provider block wins over the environment. `access_token` in the block beats `HUBSPOT_USE_HS_CLI`. `use_hs_cli = true` next to `access_token` in the block is a conflict error. `use_hs_cli` beats `HUBSPOT_ACCESS_TOKEN`. `HUBSPOT_HS_CLI_ACCOUNT` is ignored unless the CLI login is in use, while `hs_cli_account` in the block without `use_hs_cli` is an error.
+  5. The key and its tokens are never logged, never written to state, and never quoted in errors. HubSpot's error text is not quoted either, because it can echo part of a credential. The CLI's config is never written.
+  6. The key is exchanged at Configure, so an expired or revoked login fails there and names `hs account auth`.
+  7. The "CLI login limitations" section of the authentication guide is part of the feature. Keep it current when behaviour or verified coverage changes.
+
+  *Known gaps (follow-ups).*
+  - The key is sent to whatever `base_url` is set. Pin the exchange to HubSpot's own host.
+  - The exchange has no retry, rate limiting or timeout of its own, and a 401 from a token revoked early does not trigger a refresh.
+  - Only `~/.hscli/config.yml` is read. The CLI also honours `HUBSPOT_CONFIG_PATH` and legacy `hubspot.config.yml` files; the provider does not.
+  - Most resources are unverified with a CLI-login token.
+  - Revisit the whole mechanism if HubSpot ships a supported way for other tools to obtain a token.
+
+  *Sources.* HubSpot: [personal access keys](https://developers.hubspot.com/docs/developer-tooling/local-development/hubspot-cli/personal-access-key), [Developer Terms](https://legal.hubspot.com/developer-terms), [`hubspot-local-dev-lib`](https://github.com/HubSpot/hubspot-local-dev-lib). Precedent: [azurerm Azure CLI guide](https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/guides/azure_cli.html.markdown), [azurerm PR #2387](https://github.com/hashicorp/terraform-provider-azurerm/pull/2387), [MSAL-based Azure CLI](https://learn.microsoft.com/en-us/cli/azure/msal-based-azure-cli). Credential guidance: [AWS IAM best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html), [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
 
 ## 5. Delete semantics summary
 
