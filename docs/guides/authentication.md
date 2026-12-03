@@ -69,6 +69,15 @@ configuration needs.
 `HUBSPOT_ACCESS_TOKEN` environment variable. `HUBSPOT_USE_HS_CLI=true` and
 `HUBSPOT_HS_CLI_ACCOUNT` set the same options from the environment.
 
+The provider block always wins over the environment, so the CLI variables
+are safe to export in your shell:
+
+- An `access_token` in the provider block is used even when
+  `HUBSPOT_USE_HS_CLI=true` is exported.
+- `use_hs_cli` in the provider block overrides `HUBSPOT_USE_HS_CLI`.
+- `HUBSPOT_HS_CLI_ACCOUNT` only picks the account for a CLI login. It is
+  ignored when the CLI login is not in use.
+
 ### CLI login limitations
 
 Read these before relying on `use_hs_cli`:

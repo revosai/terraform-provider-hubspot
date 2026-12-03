@@ -135,6 +135,13 @@ data "hubspot_portal" "current" {}
 				Config:      config(`hs_cli_account = "sandbox"`),
 				ExpectError: regexp.MustCompile(`hs_cli_account\s+is\s+set\s+but\s+use_hs_cli\s+is\s+not`),
 			},
+			{
+				// hs_cli_account next to access_token: the message says which
+				// of the two to drop.
+				Config: config(`hs_cli_account = "sandbox"` + "\n" +
+					`access_token = "pat-na1-00000000-0000-0000-0000-000000000000"`),
+				ExpectError: regexp.MustCompile(`only\s+applies\s+to\s+the\s+HubSpot\s+CLI\s+login`),
+			},
 		},
 	})
 }
@@ -200,6 +207,34 @@ func TestAccProvider_accessTokenInConfigBeatsHSCLIEnv(t *testing.T) {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
+			{
+				Config:            staticTokenConfig(srv.URL),
+				ConfigStateChecks: portalChecks(),
+			},
+		},
+	})
+}
+
+// TestAccProvider_hsCLIInvalidEnv: a HUBSPOT_USE_HS_CLI that is not a boolean
+// is reported when the variable decides how to authenticate, and is not
+// consulted when the provider block already does.
+func TestAccProvider_hsCLIInvalidEnv(t *testing.T) {
+	_, srv := newFakeHubSpot(t)
+	writeHSCLIConfig(t)
+	t.Setenv("HUBSPOT_USE_HS_CLI", "banana")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+provider "hubspot" {
+  base_url = %q
+}
+data "hubspot_portal" "current" {}
+`, srv.URL),
+				ExpectError: regexp.MustCompile(`Invalid\s+HUBSPOT_USE_HS_CLI`),
+			},
 			{
 				Config:            staticTokenConfig(srv.URL),
 				ConfigStateChecks: portalChecks(),
