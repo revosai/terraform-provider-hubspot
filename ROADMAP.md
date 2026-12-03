@@ -54,6 +54,24 @@ Planned improvements:
 All read-only glue data sources have now shipped (see above), including the
 Phase 2 additions (pipeline, object schema, association labels).
 
+### ✅ Shipped: HubSpot CLI login for local runs (v0.4, unofficial)
+
+`use_hs_cli` lets a developer run Terraform or OpenTofu locally as the user
+logged in with the HubSpot CLI (`hs account auth`), instead of sharing a
+`pat-…` token.
+
+**This is a convenience, not an officially supported HubSpot integration
+path.** It relies on the CLI's undocumented key-exchange endpoint and can
+break without notice. HubSpot does not accept its user-level token on every
+API (`hubspot_pipeline` needs a service key), and most resources are
+unverified with it. Users and agents should use it with caution and for local
+runs only; CI and automation stay on a service key. See "CLI login
+limitations" in the authentication guide.
+
+Follow-ups: restrict the key exchange to HubSpot's own host, add retries and
+a timeout to the exchange, and verify the remaining resources with a CLI
+login.
+
 ### Phase 2 — schema plane complete (v0.3)
 
 | Resource | Backing API | Status |
