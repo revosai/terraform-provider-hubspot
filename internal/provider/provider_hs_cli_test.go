@@ -112,25 +112,28 @@ data "hubspot_portal" "current" {}
 `, srv.URL, attrs)
 	}
 
+	// Terraform and OpenTofu wrap diagnostics at the terminal width, and the
+	// config-path errors start with a t.TempDir() path of varying length, so a
+	// message can break between any two words. Match \s+ between words.
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
 				Config:      config(`use_hs_cli = true` + "\n" + `access_token = "pat-na1-00000000-0000-0000-0000-000000000000"`),
-				ExpectError: regexp.MustCompile(`Conflicting HubSpot credentials`),
+				ExpectError: regexp.MustCompile(`Conflicting\s+HubSpot\s+credentials`),
 			},
 			{
 				Config:      config(`use_hs_cli = true` + "\n" + `hs_cli_account = "staging"`),
-				ExpectError: regexp.MustCompile(`no account "staging"`),
+				ExpectError: regexp.MustCompile(`no\s+account\s+"staging"`),
 			},
 			{
 				// The fake accepts only the sandbox account's key.
 				Config:      config(`use_hs_cli = true` + "\n" + `hs_cli_account = "production"`),
-				ExpectError: regexp.MustCompile(`hs account auth`),
+				ExpectError: regexp.MustCompile(`hs\s+account\s+auth`),
 			},
 			{
 				Config:      config(`hs_cli_account = "sandbox"`),
-				ExpectError: regexp.MustCompile(`hs_cli_account is set but use_hs_cli is not`),
+				ExpectError: regexp.MustCompile(`hs_cli_account\s+is\s+set\s+but\s+use_hs_cli\s+is\s+not`),
 			},
 		},
 	})
