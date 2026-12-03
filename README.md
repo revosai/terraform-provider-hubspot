@@ -136,6 +136,9 @@ export HUBSPOT_ACCESS_TOKEN="pat-..."
 To authenticate as yourself instead, log in with the HubSpot CLI
 (`hs account auth`) and set `use_hs_cli = true` in the provider block; see the
 [authentication guide](docs/guides/authentication.md#hubspot-cli-login).
+This is for local runs only. It relies on an undocumented HubSpot endpoint
+and does not work with every resource, so read the
+[limitations](docs/guides/authentication.md#cli-login-limitations) first.
 
 Grant only the configuration scopes you need — HubSpot evaluates them **per
 object type**:

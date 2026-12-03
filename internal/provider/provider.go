@@ -78,7 +78,11 @@ func (p *HubSpotProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 					"provider exchanges the personal access key in `~/.hscli/config.yml` for short-lived access " +
 					"tokens, as the CLI does. Conflicts with `access_token`, and takes precedence over the " +
 					"`HUBSPOT_ACCESS_TOKEN` environment variable. May also be set via the `HUBSPOT_USE_HS_CLI` " +
-					"environment variable.",
+					"environment variable. Meant for local, interactive runs only: the key exchange is an " +
+					"undocumented HubSpot endpoint that can change without notice, HubSpot does not accept the " +
+					"resulting user-level token on every API (`hubspot_pipeline` needs a service key), and most " +
+					"resources are unverified with it. See \"CLI login limitations\" in the Authentication and " +
+					"scopes guide.",
 			},
 			"hs_cli_account": schema.StringAttribute{
 				Optional: true,

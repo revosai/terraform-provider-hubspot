@@ -72,6 +72,12 @@ provider "hubspot" {
 }
 ```
 
+The CLI login is meant for local runs. It relies on an undocumented HubSpot
+endpoint, HubSpot does not accept its token on every API (`hubspot_pipeline`
+needs a service key), and most resources are unverified with it. Read the
+[CLI login limitations](guides/authentication.md#cli-login-limitations)
+before using it.
+
 Every provider argument can be supplied through the environment:
 
 | Provider argument | Environment variable | Default |
@@ -102,4 +108,4 @@ encryption.
 - `access_token` (String, Sensitive) HubSpot API credential (`pat-...`): a service key (Development → Keys → Service keys; recommended) or a legacy private app access token. May also be set via the `HUBSPOT_ACCESS_TOKEN` environment variable.
 - `base_url` (String) HubSpot API base URL. Defaults to `https://api.hubapi.com`. May also be set via the `HUBSPOT_BASE_URL` environment variable. Override only for testing.
 - `hs_cli_account` (String) The HubSpot CLI account to use with `use_hs_cli`, by name or account ID. Defaults to the CLI's default account (`hs account use`). May also be set via the `HUBSPOT_HS_CLI_ACCOUNT` environment variable.
-- `use_hs_cli` (Boolean) Authenticate as the user logged in with the HubSpot CLI (`hs account auth`): the provider exchanges the personal access key in `~/.hscli/config.yml` for short-lived access tokens, as the CLI does. Conflicts with `access_token`, and takes precedence over the `HUBSPOT_ACCESS_TOKEN` environment variable. May also be set via the `HUBSPOT_USE_HS_CLI` environment variable.
+- `use_hs_cli` (Boolean) Authenticate as the user logged in with the HubSpot CLI (`hs account auth`): the provider exchanges the personal access key in `~/.hscli/config.yml` for short-lived access tokens, as the CLI does. Conflicts with `access_token`, and takes precedence over the `HUBSPOT_ACCESS_TOKEN` environment variable. May also be set via the `HUBSPOT_USE_HS_CLI` environment variable. Meant for local, interactive runs only: the key exchange is an undocumented HubSpot endpoint that can change without notice, HubSpot does not accept the resulting user-level token on every API (`hubspot_pipeline` needs a service key), and most resources are unverified with it. See "CLI login limitations" in the Authentication and scopes guide.

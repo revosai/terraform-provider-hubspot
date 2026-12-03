@@ -48,6 +48,12 @@ login: run `hs account auth`, then set `use_hs_cli`:
 
 {{tffile "examples/provider/provider-hs-cli.tf"}}
 
+The CLI login is meant for local runs. It relies on an undocumented HubSpot
+endpoint, HubSpot does not accept its token on every API (`hubspot_pipeline`
+needs a service key), and most resources are unverified with it. Read the
+[CLI login limitations](guides/authentication.md#cli-login-limitations)
+before using it.
+
 Every provider argument can be supplied through the environment:
 
 | Provider argument | Environment variable | Default |

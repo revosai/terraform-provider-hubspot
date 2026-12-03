@@ -63,13 +63,47 @@ does, renews them during long runs, and never writes to the CLI's config.
 The token carries the scopes chosen when the personal access key was
 generated (on the page `hs account auth` opens), capped by the user's
 permissions. Add the scopes from the table below that your
-configuration needs. HubSpot does not accept user-level tokens on every
-endpoint: the pipelines API refuses them, so use a service key to manage
-`hubspot_pipeline`.
+configuration needs.
 
 `use_hs_cli` conflicts with `access_token`, and takes precedence over the
 `HUBSPOT_ACCESS_TOKEN` environment variable. `HUBSPOT_USE_HS_CLI=true` and
 `HUBSPOT_HS_CLI_ACCOUNT` set the same options from the environment.
+
+### CLI login limitations
+
+Read these before relying on `use_hs_cli`:
+
+- **Local runs only.** Use it for interactive runs on a developer's own
+  machine, and keep CI and other automation on a service key. A personal
+  access key belongs to one person, carries that person's permissions, and
+  stops working when the user is removed from the account.
+- **It depends on an undocumented HubSpot endpoint.** The key exchange
+  (`POST /localdevauth/v1/auth/refresh`) is the endpoint the HubSpot CLI
+  itself calls. It is not in HubSpot's public API reference, and HubSpot
+  documents personal access keys only as a credential for the CLI and its
+  local development tools. HubSpot can change the exchange, or the location
+  and layout of the CLI's config file, without notice (the config file
+  already moved once, in CLI 7.4.0). `use_hs_cli` would then fail until the
+  provider is updated. HubSpot's
+  [Developer Terms](https://legal.hubspot.com/developer-terms) say that
+  undocumented interfaces are used at your own risk, with no guarantee of
+  stability or availability.
+- **Not every endpoint accepts the token.** HubSpot rejects user-level
+  tokens on some account-level endpoints. The pipelines API is the known
+  case: it answers 403, so manage `hubspot_pipeline` and read the
+  `hubspot_pipeline` data source with a service key. Other endpoints that
+  are not listed as verified below may behave the same way.
+- **Most resources are unverified.** Against a real portal, only reads of
+  account details (`hubspot_portal`), properties, property groups, custom
+  object schemas and association labels have been confirmed with a CLI
+  login. Creating, updating and deleting are unverified for every resource.
+  `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
+  `hubspot_dashboard`, `hubspot_report` and the `hubspot_owner` data source
+  have not been tried at all. The provider's real-portal test suite runs
+  with a service key, so it does not cover this mode.
+
+If a resource fails with a 403 under `use_hs_cli` although the key has the
+scope listed in the table below, switch that configuration to a service key.
 
 ## Least privilege
 
