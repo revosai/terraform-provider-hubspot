@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (Unreleased)
+
+FEATURES:
+
+* **New Resource:** `hubspot_user` — provision HubSpot users and manage their names, role and team assignment. Only configured attributes are managed: attributes left out take HubSpot's value and are never written, so users partly managed by SCIM or the HubSpot UI can be adopted safely. Changing `email` replaces the user (with a plan-time warning); `send_welcome_email` is create-time only and defaults to `false`; destroy removes the user and confirms it is gone; Super Admins are refused at plan time with a `state rm` hint; import by user ID or email
+* **New Data Source:** `hubspot_team` — look up a team by ID or exact name, with its primary and secondary member user IDs
+* **New Data Source:** `hubspot_role` — look up a role (permission set) by ID or exact name, including whether it carries a paid seat (`requires_billing_write`)
+
 ## 0.4.0 (December 3, 2026)
 
 FEATURES:

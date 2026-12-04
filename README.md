@@ -33,9 +33,10 @@ trail.
 | [`hubspot_list_membership`](./docs/resources/list_membership.md) | Authoritative membership of a `MANUAL`/`SNAPSHOT` list (record IDs) — for fixtures and small curated lists; `DYNAMIC` lists are rejected at plan time | **Removes** the managed records from the list (list and records untouched) | `{list_id}` |
 | [`hubspot_workflow`](./docs/resources/workflow.md) | Workflows via the Automation v4 **beta** API — raw JSON `flow_json` graph compared semantically, `revisionId` optimistic locking handled GET-then-PUT | **Deletes** the workflow (moves to HubSpot's deleted state, restorable in the UI within 90 days) | `{flow_id}` |
 | [`hubspot_dashboard`](./docs/resources/dashboard.md) | Reporting dashboards via the Analytics Reporting **beta** API — metadata, permissions, exact widget membership (`report_ids`), create-time cloning; widget layout and tags are read-only | **Archives** the dashboard (restorable) | `{dashboard_id}` |
+| [`hubspot_user`](./docs/resources/user.md) | HubSpot users: provisioning, names, role and team assignment — only configured attributes are managed, so SCIM- or UI-managed users can be adopted safely; roles and teams are looked up with data sources (read-only in HubSpot's API) | **Removes** the user (confirmed by a read); Super Admins are refused with a `state rm` hint | `{user_id}` or the user's email |
 | [`hubspot_report`](./docs/resources/report.md) | Reports via the Analytics Reporting **beta** API — created by cloning a UI-built template report (no from-scratch create in the API), metadata and permissions; the report's query/visualization stays UI-managed | **Archives** the report (restorable) — also for imported reports; use a `removed` block to stop managing without archiving | `{report_id}` |
 
-All ten resources support the full lifecycle: create, in-place update,
+All eleven resources support the full lifecycle: create, in-place update,
 replace on immutable-field changes (planned at plan time via `RequiresReplace`,
 with data-loss warnings in the docs), drift detection (out-of-band deletions
 are re-created, out-of-band edits are corrected), and `terraform import`.
@@ -53,6 +54,7 @@ are re-created, out-of-band edits are corrected), and `terraform import`.
 | [`hubspot_association_labels`](./docs/data-sources/association_labels.md) | Every association label between an object-type pair — resolve portal-specific `type_id`s by name |
 | [`hubspot_workflow`](./docs/data-sources/workflow.md) | A workflow by `flow_id` or exact `name` — exposes the complete flow definition JSON, e.g. for point-in-time backups |
 | [`hubspot_dashboard`](./docs/data-sources/dashboard.md) / [`hubspot_dashboards`](./docs/data-sources/dashboards.md) | A dashboard by `id` or exact `name`, or a filtered search — widgets, permissions, tags, plus `raw_json` snapshots for committing reporting configuration to git |
+| [`hubspot_team`](./docs/data-sources/team.md) / [`hubspot_role`](./docs/data-sources/role.md) | A team or role (permission set) by `id` or exact `name` — the IDs `hubspot_user` assigns; teams also list their members |
 | [`hubspot_report`](./docs/data-sources/report.md) / [`hubspot_reports`](./docs/data-sources/reports.md) | A report by `id` or exact `name`, or a filtered search (e.g. every report on a dashboard) — with `raw_json` snapshots |
 
 ### Example
@@ -89,7 +91,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 
 - **Shipped:** properties, property groups, pipelines, custom object schemas, association labels, lists, workflows (Automation v4 beta API); data sources for property, properties (list), owner, portal, pipeline, object schema, association labels, and workflow
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
-- **Phase 5:** users, `hubspot_crm_record` fixture escape hatch
+- **Phase 5 (in progress):** `hubspot_user` with `hubspot_team` / `hubspot_role` data sources (shipped), then the `hubspot_crm_record` fixture escape hatch and `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
 
 Beta HubSpot APIs are in scope (documented as beta-backed, raw-JSON schemas
