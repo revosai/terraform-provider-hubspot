@@ -237,6 +237,7 @@ type fakeHubSpot struct {
 	portalID        int64
 	reporting       *fakeReporting       // lazily created; see fake_reporting_test.go
 	listMembers     *fakeListMemberships // lazily created; see fake_list_membership_test.go
+	usersState      *fakeUsers           // lazily created; see fake_users_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -428,6 +429,12 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// hubspot_dashboard / hubspot_report (see fake_reporting_test.go).
 	if len(parts) >= 3 && parts[0] == "analytics" && parts[1] == "reporting" && parts[2] == "2027-03-beta" {
 		f.reportingRoute(w, r, parts[3:])
+		return
+	}
+	// settings/v3/users[/{userId}|/roles|/teams] — resource hubspot_user,
+	// data sources hubspot_team / hubspot_role (see fake_users_test.go).
+	if len(parts) >= 3 && parts[0] == "settings" && parts[1] == "v3" && parts[2] == "users" {
+		f.usersRoute(w, r, parts[3:])
 		return
 	}
 	// automation/v4/flows[/{flowId}] — resource hubspot_workflow.
