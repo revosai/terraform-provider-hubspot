@@ -123,8 +123,8 @@ func TestAccCRMRecord_lifecycle(t *testing.T) {
 			},
 			{
 				// Dropping keys stops managing them; nothing is cleared.
-				Config:    recordConfig(srv.URL, dropped),
-				Check:     expectRecord(f, "companies", map[string]string{"numberofemployees": "25"}),
+				Config: recordConfig(srv.URL, dropped),
+				Check:  expectRecord(f, "companies", map[string]string{"numberofemployees": "25"}),
 			},
 			{
 				// An unmanaged property changes in HubSpot: no drift. A managed
@@ -142,7 +142,7 @@ func TestAccCRMRecord_lifecycle(t *testing.T) {
 				},
 			},
 			{
-				Config:    recordConfig(srv.URL, dropped),
+				Config: recordConfig(srv.URL, dropped),
 				Check: func(s *terraform.State) error {
 					f.editRecordOOB("companies", recordID(s), map[string]string{"name": "Renamed in the UI"})
 					return nil
