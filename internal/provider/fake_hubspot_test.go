@@ -238,6 +238,7 @@ type fakeHubSpot struct {
 	reporting       *fakeReporting       // lazily created; see fake_reporting_test.go
 	listMembers     *fakeListMemberships // lazily created; see fake_list_membership_test.go
 	usersState      *fakeUsers           // lazily created; see fake_users_test.go
+	crmRecords      *fakeRecords         // lazily created; see fake_crm_records_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -429,6 +430,12 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// hubspot_dashboard / hubspot_report (see fake_reporting_test.go).
 	if len(parts) >= 3 && parts[0] == "analytics" && parts[1] == "reporting" && parts[2] == "2027-03-beta" {
 		f.reportingRoute(w, r, parts[3:])
+		return
+	}
+	// crm/v3/objects/{objectType}[/...] — resource hubspot_crm_record (see
+	// fake_crm_records_test.go).
+	if len(parts) >= 3 && parts[0] == "crm" && parts[1] == "v3" && parts[2] == "objects" {
+		f.crmObjectsRoute(w, r, parts[3:])
 		return
 	}
 	// settings/v3/users[/{userId}|/roles|/teams] — resource hubspot_user,
