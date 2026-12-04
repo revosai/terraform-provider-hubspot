@@ -239,6 +239,7 @@ type fakeHubSpot struct {
 	listMembers     *fakeListMemberships // lazily created; see fake_list_membership_test.go
 	usersState      *fakeUsers           // lazily created; see fake_users_test.go
 	crmRecords      *fakeRecords         // lazily created; see fake_crm_records_test.go
+	associations    *fakeAssociations    // lazily created; see fake_associations_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -413,6 +414,18 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// crm/v3/schemas[/{objectType}] — resource hubspot_object_schema.
 	if len(parts) >= 3 && parts[0] == "crm" && parts[1] == "v3" && parts[2] == "schemas" {
 		f.schemasRoute(w, r, parts[3:])
+		return
+	}
+	// crm/v4/objects/{from}/{fromId}/associations/... — resource
+	// hubspot_association (see fake_associations_test.go).
+	if len(parts) >= 6 && parts[0] == "crm" && parts[1] == "v4" && parts[2] == "objects" && parts[5] == "associations" {
+		f.recordAssociationsRoute(w, r, parts[3], parts[4], parts[6:])
+		return
+	}
+	// crm/v4/associations/{from}/{to}/batch/labels/archive — hubspot_association.
+	if len(parts) == 8 && parts[0] == "crm" && parts[1] == "v4" && parts[2] == "associations" &&
+		parts[5] == "batch" && parts[6] == "labels" && parts[7] == "archive" && r.Method == http.MethodPost {
+		f.associationBatchLabelsArchive(w, r, parts[3], parts[4])
 		return
 	}
 	// crm/v4/associations/{from}/{to}/labels[/{typeId}] — resource
