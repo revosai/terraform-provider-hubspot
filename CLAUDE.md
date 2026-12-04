@@ -33,7 +33,7 @@ Note: once the provider is scaffolded, `docs/` will also hold tfplugindocs **gen
 
 ## Non-negotiable design decisions (already made — don't relitigate)
 
-1. **terraform-plugin-framework, never SDKv2.** Go 1.25+, framework v1.19+, protocol v6, no muxing.
+1. **terraform-plugin-framework, never SDKv2.** Go 1.26+, framework v1.19+, protocol v6, no muxing.
 2. **Auth = `pat-…` bearer token** (`HUBSPOT_ACCESS_TOKEN`): a HubSpot **service key** (recommended — beta successor to private apps, same token format) or a legacy private-app token; the provider treats them identically. Optional `developer_api_key` for public-app webhook resources only. No OAuth in v1. Service keys have no management API yet (UI-only) — no service-key resource.
    - **Second, opt-in mode: HubSpot CLI login** (`use_hs_cli`, `hs_cli_account`; `internal/hscli`). The provider reads the developer's personal access key from `~/.hscli/config.yml` and exchanges it at `/localdevauth/v1/auth/refresh` for short-lived tokens, so a local run does not need a shared `pat-` token.
    - ⚠️ **Not officially supported by HubSpot. It is a convenience, and users and agents alike must use it with caution.** The exchange endpoint is the CLI's own and undocumented, HubSpot documents personal access keys only for its CLI and local development tools, and its Developer Terms put undocumented interfaces at the user's own risk. It can break without notice, and the token is user-level (the pipelines API rejects it).
