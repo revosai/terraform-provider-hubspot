@@ -112,9 +112,9 @@ Read these before relying on `use_hs_cli`:
   object schemas and association labels have been confirmed with a CLI
   login. Creating, updating and deleting are unverified for every resource.
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
-  `hubspot_dashboard`, `hubspot_report`, `hubspot_user` and the
-  `hubspot_owner`, `hubspot_team` and `hubspot_role` data sources have not
-  been tried at all. The provider's real-portal test suite runs
+  `hubspot_dashboard`, `hubspot_report`, `hubspot_user`,
+  `hubspot_crm_record` and the `hubspot_owner`, `hubspot_team` and
+  `hubspot_role` data sources have not been tried at all. The provider's real-portal test suite runs
   with a service key, so it does not cover this mode.
 
 If a resource fails with a 403 under `use_hs_cli` although the key has the
