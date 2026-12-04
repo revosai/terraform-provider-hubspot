@@ -112,8 +112,9 @@ Read these before relying on `use_hs_cli`:
   object schemas and association labels have been confirmed with a CLI
   login. Creating, updating and deleting are unverified for every resource.
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
-  `hubspot_dashboard`, `hubspot_report` and the `hubspot_owner` data source
-  have not been tried at all. The provider's real-portal test suite runs
+  `hubspot_dashboard`, `hubspot_report`, `hubspot_user` and the
+  `hubspot_owner`, `hubspot_team` and `hubspot_role` data sources have not
+  been tried at all. The provider's real-portal test suite runs
   with a service key, so it does not cover this mode.
 
 If a resource fails with a 403 under `use_hs_cli` although the key has the
@@ -140,6 +141,9 @@ scopes you actually use — HubSpot evaluates schema scopes **per object type**.
 | `hubspot_list`, `hubspot_list_membership` | `crm.lists.read`, `crm.lists.write` |
 | `hubspot_dashboard`, `hubspot_report` and their data sources | `reporting.full.read` + `reporting.full.write` (or `reporting.full.admin`); the portal must be enrolled in the Analytics Reporting API beta |
 | `hubspot_workflow` / `data.hubspot_workflow` | `automation` |
+| `hubspot_user` | `settings.users.read`, `settings.users.write` (+ `billing-write` to assign or remove a role with a paid seat, i.e. `requires_billing_write = true`) |
+| `data.hubspot_role` | `settings.users.read` |
+| `data.hubspot_team` | `settings.users.teams.read` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
 | `data.hubspot_owner` | `crm.objects.owners.read` |
 | `data.hubspot_portal` | none |

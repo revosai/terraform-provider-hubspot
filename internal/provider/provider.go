@@ -247,6 +247,7 @@ func (p *HubSpotProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewWorkflowResource,
 		NewDashboardResource,
 		NewReportResource,
+		NewUserResource,
 	}
 }
 
@@ -264,6 +265,8 @@ func (p *HubSpotProvider) DataSources(_ context.Context) []func() datasource.Dat
 		NewDashboardsDataSource,
 		NewReportDataSource,
 		NewReportsDataSource,
+		NewTeamDataSource,
+		NewRoleDataSource,
 	}
 }
 
