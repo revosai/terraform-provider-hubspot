@@ -101,7 +101,7 @@ in the roadmap.
 ## Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform/downloads) >= 1.0 or [OpenTofu](https://opentofu.org/docs/intro/install/) >= 1.6
-- [Go](https://golang.org/doc/install) 1.25+ (only to build the provider from source)
+- [Go](https://golang.org/doc/install) 1.26+ (only to build the provider from source)
 
 ## Using the provider
 
