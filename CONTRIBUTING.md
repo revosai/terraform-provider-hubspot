@@ -2,7 +2,7 @@
 
 ## Development environment
 
-- Go 1.25+ (see `go.mod`)
+- Go 1.26+ (see `go.mod`)
 - Terraform >= 1.0 or OpenTofu >= 1.6 on PATH (acceptance tests auto-download one unless `TF_ACC_TERRAFORM_PATH` is set)
 - No HubSpot account needed for development: the acceptance suite is hermetic (runs against the in-memory fake in `internal/provider/fake_hubspot_test.go`)
 
