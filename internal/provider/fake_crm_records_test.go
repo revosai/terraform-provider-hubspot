@@ -143,7 +143,7 @@ func (f *fakeHubSpot) editRecordOOB(objectType, id string, props map[string]stri
 	s := f.recordStore()
 	if r := s.records[objectType][id]; r != nil {
 		for k, v := range props {
-			s.set(objectType, r, k, v)
+			s.set(r, k, v)
 		}
 	}
 }
@@ -181,7 +181,7 @@ func (s *fakeRecords) normalize(prop, v string) string {
 	return v
 }
 
-func (s *fakeRecords) set(objectType string, r *fakeRecord, prop, v string) {
+func (s *fakeRecords) set(r *fakeRecord, prop, v string) {
 	if v == "" {
 		delete(r.Props, prop)
 		return
@@ -193,7 +193,7 @@ func (s *fakeRecords) insert(objectType string, props map[string]string) *fakeRe
 	s.counter++
 	r := &fakeRecord{ID: strconv.Itoa(s.counter), Props: map[string]string{}}
 	for k, v := range props {
-		s.set(objectType, r, k, v)
+		s.set(r, k, v)
 	}
 	r.Props["hs_object_id"] = r.ID
 	if s.records[objectType] == nil {
@@ -356,7 +356,7 @@ func (s *fakeRecords) upsertRecord(w http.ResponseWriter, r *http.Request, objec
 		rec = s.insert(objectType, props)
 	} else {
 		for k, v := range props {
-			s.set(objectType, rec, k, v)
+			s.set(rec, k, v)
 		}
 	}
 	res := s.wire(objectType, rec, keysOf(props))
@@ -423,7 +423,7 @@ func (s *fakeRecords) recordByID(w http.ResponseWriter, r *http.Request, objectT
 			return
 		}
 		for k, v := range props {
-			s.set(objectType, rec, k, v)
+			s.set(rec, k, v)
 		}
 		writeJSON(w, http.StatusOK, s.wire(objectType, rec, keysOf(props)))
 	case http.MethodDelete:

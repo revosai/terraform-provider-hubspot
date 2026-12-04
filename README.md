@@ -33,10 +33,11 @@ trail.
 | [`hubspot_list_membership`](./docs/resources/list_membership.md) | Authoritative membership of a `MANUAL`/`SNAPSHOT` list (record IDs) — for fixtures and small curated lists; `DYNAMIC` lists are rejected at plan time | **Removes** the managed records from the list (list and records untouched) | `{list_id}` |
 | [`hubspot_workflow`](./docs/resources/workflow.md) | Workflows via the Automation v4 **beta** API — raw JSON `flow_json` graph compared semantically, `revisionId` optimistic locking handled GET-then-PUT | **Deletes** the workflow (moves to HubSpot's deleted state, restorable in the UI within 90 days) | `{flow_id}` |
 | [`hubspot_dashboard`](./docs/resources/dashboard.md) | Reporting dashboards via the Analytics Reporting **beta** API — metadata, permissions, exact widget membership (`report_ids`), create-time cloning; widget layout and tags are read-only | **Archives** the dashboard (restorable) | `{dashboard_id}` |
+| [`hubspot_crm_record`](./docs/resources/crm_record.md) | **Escape hatch for seed data and fixtures:** one CRM record of any object type, upserted by a unique `id_property`; only the listed properties are managed (no drift from anything else); personal data can go in redacted `sensitive_properties` — but every value lands in state (see the [state-security guide](./docs/guides/state-security.md)) | **Archives** the record; `gdpr_delete_on_destroy` permanently deletes contacts | `{object_type}/{record_id}` or `{object_type}/{id_property}/{value}` |
 | [`hubspot_user`](./docs/resources/user.md) | HubSpot users: provisioning, names, role and team assignment — only configured attributes are managed, so SCIM- or UI-managed users can be adopted safely; roles and teams are looked up with data sources (read-only in HubSpot's API) | **Removes** the user (confirmed by a read); Super Admins are refused with a `state rm` hint | `{user_id}` or the user's email |
 | [`hubspot_report`](./docs/resources/report.md) | Reports via the Analytics Reporting **beta** API — created by cloning a UI-built template report (no from-scratch create in the API), metadata and permissions; the report's query/visualization stays UI-managed | **Archives** the report (restorable) — also for imported reports; use a `removed` block to stop managing without archiving | `{report_id}` |
 
-All eleven resources support the full lifecycle: create, in-place update,
+All twelve resources support the full lifecycle: create, in-place update,
 replace on immutable-field changes (planned at plan time via `RequiresReplace`,
 with data-loss warnings in the docs), drift detection (out-of-band deletions
 are re-created, out-of-band edits are corrected), and `terraform import`.
@@ -91,7 +92,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 
 - **Shipped:** properties, property groups, pipelines, custom object schemas, association labels, lists, workflows (Automation v4 beta API); data sources for property, properties (list), owner, portal, pipeline, object schema, association labels, and workflow
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
-- **Phase 5 (in progress):** `hubspot_user` with `hubspot_team` / `hubspot_role` data sources (shipped), then the `hubspot_crm_record` fixture escape hatch and `hubspot_association`
+- **Phase 5 (in progress):** `hubspot_user` with `hubspot_team` / `hubspot_role` data sources and the `hubspot_crm_record` fixture escape hatch (shipped), then `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
 
 Beta HubSpot APIs are in scope (documented as beta-backed, raw-JSON schemas
@@ -217,7 +218,9 @@ drift), they put PII into Terraform state (a GDPR liability — state backups
 aren't erasable), and refreshing thousands of records doesn't scale. Every
 mature SaaS provider (Datadog, Zendesk, Salesforce) draws the same line:
 configuration yes, transactional records no. A narrow `hubspot_crm_record`
-escape hatch for seed/fixture records is planned (Phase 5).
+escape hatch exists for seed/fixture records: it manages only the properties
+you list, and the [state-security guide](./docs/guides/state-security.md)
+explains what it puts in state and how to erase it.
 
 **What does `terraform destroy` actually do?**
 Whatever the HubSpot API does — which is usually *archive*, not delete.

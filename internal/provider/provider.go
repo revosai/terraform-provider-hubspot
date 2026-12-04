@@ -248,6 +248,7 @@ func (p *HubSpotProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewDashboardResource,
 		NewReportResource,
 		NewUserResource,
+		NewCRMRecordResource,
 	}
 }
 
