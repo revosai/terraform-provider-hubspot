@@ -112,9 +112,9 @@ Read these before relying on `use_hs_cli`:
   object schemas and association labels have been confirmed with a CLI
   login. Creating, updating and deleting are unverified for every resource.
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
-  `hubspot_dashboard`, `hubspot_report`, `hubspot_user` and the
-  `hubspot_owner`, `hubspot_team` and `hubspot_role` data sources have not
-  been tried at all. The provider's real-portal test suite runs
+  `hubspot_dashboard`, `hubspot_report`, `hubspot_user`,
+  `hubspot_crm_record` and the `hubspot_owner`, `hubspot_team` and
+  `hubspot_role` data sources have not been tried at all. The provider's real-portal test suite runs
   with a service key, so it does not cover this mode.
 
 If a resource fails with a 403 under `use_hs_cli` although the key has the
@@ -122,10 +122,12 @@ scope listed in the table below, switch that configuration to a service key.
 
 ## Least privilege
 
-The provider **never requests or uses CRM record scopes** (`crm.objects.*`,
-beyond the owner read used by the `hubspot_owner` data source). It cannot read
-or modify your contacts, companies, or deals. Grant only the configuration
-scopes you actually use — HubSpot evaluates schema scopes **per object type**.
+The provider's configuration resources **never need CRM record scopes**
+(`crm.objects.*`, beyond the owner read used by the `hubspot_owner` data
+source). Only the fixture escape hatch `hubspot_crm_record` reads and writes
+records, and only for the object types you use it with — leave its scopes out
+if you don't. Grant only the scopes you actually use — HubSpot evaluates
+schema and record scopes **per object type**.
 
 ## Required scopes by resource
 
@@ -143,6 +145,7 @@ scopes you actually use — HubSpot evaluates schema scopes **per object type**.
 | `hubspot_workflow` / `data.hubspot_workflow` | `automation` |
 | `hubspot_user` | `settings.users.read`, `settings.users.write` (+ `billing-write` to assign or remove a role with a paid seat, i.e. `requires_billing_write = true`) |
 | `data.hubspot_role` | `settings.users.read` |
+| `hubspot_crm_record` | `crm.objects.{objectType}.read`, `crm.objects.{objectType}.write` for each object type you use it with (e.g. `crm.objects.contacts.*`, `crm.objects.companies.*`; `crm.objects.custom.*` for custom objects; the `tickets` scope for tickets). Properties HubSpot classifies as sensitive data also need the matching `*.sensitive.*` scopes. `gdpr_delete_on_destroy` uses `crm.objects.contacts.write` |
 | `data.hubspot_team` | `settings.users.teams.read` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
 | `data.hubspot_owner` | `crm.objects.owners.read` |
