@@ -36,6 +36,8 @@ func seedAssociationFixtures(f *fakeHubSpot) (contact, acme, globex string) {
 	f.seedAssociationLabel("contacts", "companies", fakeAssocLabel{Category: "HUBSPOT_DEFINED", TypeID: typePrimary, Label: "Primary"})
 	f.seedAssociationLabel("contacts", "companies", fakeAssocLabel{Category: "USER_DEFINED", TypeID: typeDecisionMaker, Label: "Decision maker"})
 	f.seedAssociationLabel("contacts", "companies", fakeAssocLabel{Category: "USER_DEFINED", TypeID: typeBilling, Label: "Billing contact"})
+	// The inverse side of a paired label exists only for companies → contacts.
+	f.seedAssociationLabel("companies", "contacts", fakeAssocLabel{Category: "USER_DEFINED", TypeID: 33, Label: "Employer of"})
 	return contact, acme, globex
 }
 
@@ -260,6 +262,24 @@ func TestAccAssociation_unknownLabel(t *testing.T) {
 				Config:      assocConfig(srv.URL, contact, acme, `["Champion"]`),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`(?s)Champion.*Billing\s+contact.*Decision\s+maker.*Primary`),
+			},
+		},
+	})
+}
+
+// TestAccAssociation_labelsAreDirectional: a label of the reverse direction
+// (the other side of a paired label) does not resolve.
+func TestAccAssociation_labelsAreDirectional(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	contact, acme, _ := seedAssociationFixtures(f)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      assocConfig(srv.URL, contact, acme, `["Employer of"]`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`(?s)Unknown\s+HubSpot\s+association\s+label.*Employer\s+of.*directional`),
 			},
 		},
 	})

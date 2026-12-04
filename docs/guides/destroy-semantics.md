@@ -26,6 +26,7 @@ returns an actionable error instead.
 | `hubspot_dashboard` | **Archives** the dashboard | Restorable in HubSpot. The reports on it are not affected. |
 | `hubspot_report` | **Archives** the report | Restorable in HubSpot — imported reports too; use a `removed` block with `destroy = false` to stop managing one without archiving it. |
 | `hubspot_workflow` | **Deletes** the workflow (moves it to HubSpot's deleted state) | Enrolled objects are unenrolled. Restorable in the HubSpot UI within 90 days. |
+| `hubspot_association` | **Removes every association** between the two records, then confirms it is gone | The records themselves are untouched. The resource owns the record pair, so labels or associations added to the pair in HubSpot are removed too. |
 | `hubspot_crm_record` | **Archives** the record (HubSpot's recycle bin, restorable), then confirms it is no longer served | With `gdpr_delete_on_destroy = true` (contacts only) the contact is **permanently deleted** instead. A record adopted through an `id_property` upsert is archived too, although Terraform did not create it. Changing the `id_property` value replaces the record. |
 | `hubspot_user` | **Removes** the user from the account, then confirms HubSpot no longer serves it | HubSpot unassigns the user's records. A **Super Admin** cannot be removed through the API: destroy fails at plan time with a hint to use `terraform state rm` (or a `removed` block). Changing `email` replaces the user (remove + provision) and the plan warns about it. |
 

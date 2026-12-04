@@ -20,6 +20,7 @@ Treat a state file that contains them like any other copy of your CRM data.
 | `hubspot_crm_record` | The record ID and **every managed property value**, from `properties` **and** `sensitive_properties` | Yes, for contacts and for any property that holds personal data (names, emails, phone numbers, …) |
 | `hubspot_user` | User ID, email address, first and last name, role and team IDs | Yes: employees' names and work emails |
 | `hubspot_list_membership` | The record IDs in a list | Indirectly: record IDs identify people in your portal |
+| `hubspot_association` | The two record IDs and the label names between them | Indirectly |
 | `data.hubspot_team` | User IDs of the team's members | Indirectly |
 | `data.hubspot_owner` | Owner email and name | Yes |
 | everything else | Configuration only | No |
