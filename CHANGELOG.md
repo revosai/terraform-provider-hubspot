@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (Unreleased)
+## 0.4.0 (December 3, 2026)
 
 FEATURES:
 
@@ -12,6 +12,10 @@ BUG FIXES:
 * `hubspot_list`: a list deleted outside Terraform (e.g. in the HubSpot UI) is now detected. HubSpot keeps serving a deleted list with `deletedAt` set while it is restorable, so refresh used to keep it in state and never plan a re-create. Destroy now also confirms the list is reported as deleted
 * `hubspot_property_group`: a refresh shortly after creating a group no longer drops it from state. HubSpot's group reads are eventually consistent and can briefly return 404 for a group that exists; the provider took that as an out-of-band deletion and planned a re-create, which failed with `409 GROUP_EXISTS` and left the group unmanaged. A 404 is now confirmed over up to 4 reads before the group is treated as deleted, so detecting a real deletion takes a few seconds longer
 * `hubspot_workflow`: updating a workflow shortly after creating it no longer fails with `404 Existing CRM object not found for flowId: … during update request`. The Automation v4 beta can briefly reject a PUT to a freshly created flow even though a GET of the same flow succeeds; the update now retries GET-then-PUT up to 4 times with a short backoff. A 404 on the GET itself is not retried and is reported as before
+
+NOTES:
+
+* provider: building from source now requires Go 1.26 (the `go.mod` directive was raised by the `golang.org/x/time` 0.16.0 update). The published release binaries are unaffected
 
 ## 0.3.1 (October 13, 2026)
 
