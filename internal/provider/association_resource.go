@@ -38,8 +38,14 @@ var (
 	_ resource.ResourceWithModifyPlan  = &associationResource{}
 )
 
-// associationPageSize is the API's maximum page size for association reads.
-const associationPageSize = 500
+const (
+	// associationPageSize is the API's maximum page size for association reads.
+	associationPageSize = 500
+	// associationSettleDelay separates the confirming reads after a write.
+	associationSettleDelay = time.Second
+	// associationMaxArchives bounds re-archiving a label HubSpot restores.
+	associationMaxArchives = 3
+)
 
 // associationResource implements hubspot_association: the association
 // between two CRM records, with an authoritative set of labels resolved by
@@ -374,8 +380,14 @@ func (r *associationResource) write(ctx context.Context, plan associationResourc
 	if len(specs) > 0 {
 		err = r.client.Put(ctx, recordAssociationsPath(from, fromID, to)+"/"+url.PathEscape(toID), specs, nil)
 	} else {
-		err = r.client.Put(ctx, "/crm/v4/objects/"+url.PathEscape(from)+"/"+url.PathEscape(fromID)+
-			"/associations/default/"+url.PathEscape(to)+"/"+url.PathEscape(toID), nil, nil)
+		// The unlabeled PUT only for a pair that is not associated yet: on an
+		// existing pair it is a no-op at best, and on a real portal it raced
+		// with the label archive below (an archived "Primary" came back).
+		var exists bool
+		if _, exists, err = r.readEdge(ctx, from, fromID, to, toID); err == nil && !exists {
+			err = r.client.Put(ctx, "/crm/v4/objects/"+url.PathEscape(from)+"/"+url.PathEscape(fromID)+
+				"/associations/default/"+url.PathEscape(to)+"/"+url.PathEscape(toID), nil, nil)
+		}
 	}
 	if err != nil {
 		diags.AddError("Unable to "+verb+" HubSpot association", associationErrorDetail(from, to, verb+" the association "+pair, err))
@@ -386,29 +398,57 @@ func (r *associationResource) write(ctx context.Context, plan associationResourc
 	for _, s := range specs {
 		want[s.AssociationTypeID] = true
 	}
-	labeled, found, err := r.readEdge(ctx, from, fromID, to, toID)
-	if err == nil && found {
+	// Confirm with two consecutive clean reads, associationSettleDelay apart:
+	// HubSpot was seen restoring an archived label just after the read that
+	// confirmed its removal. A label that comes back is archived again, at
+	// most associationMaxArchives times; anything still wrong after that is
+	// reported by finish() with HubSpot's labels persisted.
+	var labeled []assocTypeWire
+	found, clean, archives := false, false, 0
+	for attempt := 0; attempt < userConfirmAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				diags.AddError("Unable to read back HubSpot association", ctx.Err().Error())
+				return nil, diags
+			case <-time.After(associationSettleDelay):
+			}
+		}
+		labeled, found, err = r.readEdge(ctx, from, fromID, to, toID)
+		if err != nil {
+			diags.AddError("Unable to read back HubSpot association", associationErrorDetail(from, to, "read the association "+pair, err))
+			return nil, diags
+		}
+		if !found {
+			clean = false
+			continue
+		}
 		var extra []assocSpecWire
 		for _, t := range labeled {
 			if !want[t.TypeID] {
 				extra = append(extra, assocSpecWire{AssociationCategory: t.Category, AssociationTypeID: t.TypeID})
 			}
 		}
-		if len(extra) > 0 {
-			body := map[string]any{"inputs": []map[string]any{{
-				"from": map[string]string{"id": fromID}, "to": map[string]string{"id": toID}, "types": extra,
-			}}}
-			if err := r.client.Post(ctx, "/crm/v4/associations/"+url.PathEscape(from)+"/"+url.PathEscape(to)+"/batch/labels/archive", body, nil); err != nil {
-				diags.AddError("Unable to remove HubSpot association labels",
-					associationErrorDetail(from, to, "remove labels from the association "+pair, err))
+		if len(extra) == 0 {
+			if clean {
 				return labeled, diags
 			}
-			labeled, found, err = r.readEdge(ctx, from, fromID, to, toID)
+			clean = true
+			continue
 		}
-	}
-	if err != nil {
-		diags.AddError("Unable to read back HubSpot association", associationErrorDetail(from, to, "read the association "+pair, err))
-		return nil, diags
+		clean = false
+		if archives >= associationMaxArchives {
+			return labeled, diags
+		}
+		archives++
+		body := map[string]any{"inputs": []map[string]any{{
+			"from": map[string]string{"id": fromID}, "to": map[string]string{"id": toID}, "types": extra,
+		}}}
+		if err := r.client.Post(ctx, "/crm/v4/associations/"+url.PathEscape(from)+"/"+url.PathEscape(to)+"/batch/labels/archive", body, nil); err != nil {
+			diags.AddError("Unable to remove HubSpot association labels",
+				associationErrorDetail(from, to, "remove labels from the association "+pair, err))
+			return labeled, diags
+		}
 	}
 	if !found {
 		diags.AddError("HubSpot association not found after writing it",

@@ -96,14 +96,11 @@ func TestAccReal_associationLifecycle(t *testing.T) {
 			},
 			{
 				Config: realAssociationConfig(company, email, `[]`),
-				// Diagnostics (2026-12-07): under OpenTofu the refresh after
-				// this step once saw a label again although the apply's
-				// confirming read did not. Log the contact's company
-				// associations over ~10s to see whether HubSpot re-adds
-				// "Primary" or auto-associates a domain company.
+				// HubSpot was seen restoring an archived "Primary" right after
+				// the read that confirmed its removal (2026-12-07, run
+				// 47933135382). The label must stay removed: poll for ~6s.
 				Check: func(_ *terraform.State) error {
-					logRealContactCompanies(t, fromID, 6)
-					return nil
+					return checkRealPairStaysUnlabeled(t, fromID, toID, 4)
 				},
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply:             []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
@@ -131,9 +128,10 @@ func TestAccReal_associationLifecycle(t *testing.T) {
 	})
 }
 
-// logRealContactCompanies logs every company association (and label) of a
-// contact, polling n times two seconds apart. Diagnostics only.
-func logRealContactCompanies(t *testing.T, contactID string, n int) {
+// checkRealPairStaysUnlabeled polls the contact's company associations n
+// times, two seconds apart, logging them, and fails if the pair with
+// companyID carries any label.
+func checkRealPairStaysUnlabeled(t *testing.T, contactID, companyID string, n int) error {
 	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
 	p := "/crm/v4/objects/contacts/" + url.PathEscape(contactID) + "/associations/companies?limit=500"
 	for i := 0; i < n; i++ {
@@ -151,9 +149,11 @@ func logRealContactCompanies(t *testing.T, contactID string, n int) {
 			} `json:"results"`
 		}
 		status, errBody, err := realAPIJSON(token, http.MethodGet, p, nil, &page)
-		if err != nil || status != http.StatusOK {
-			t.Logf("diagnostics: GET %s: status %d err %v %s", p, status, err, errBody)
-			continue
+		if err != nil {
+			return fmt.Errorf("GET %s: %w", p, err)
+		}
+		if status != http.StatusOK {
+			return fmt.Errorf("GET %s returned status %d: %s", p, status, errBody)
 		}
 		var parts []string
 		for _, r := range page.Results {
@@ -166,9 +166,18 @@ func logRealContactCompanies(t *testing.T, contactID string, n int) {
 				types = append(types, fmt.Sprintf("%s/%d %q", at.Category, at.TypeID, label))
 			}
 			parts = append(parts, fmt.Sprintf("company %s: [%s]", r.ToObjectID.String(), strings.Join(types, ", ")))
+			if r.ToObjectID.String() == companyID {
+				for _, at := range r.AssociationTypes {
+					if at.Label != nil && *at.Label != "" {
+						return fmt.Errorf("t+%ds: label %q (type %d) is back on contact %s → company %s",
+							2*i, *at.Label, at.TypeID, contactID, companyID)
+					}
+				}
+			}
 		}
-		t.Logf("diagnostics: t+%ds contact %s companies: %s", 2*i, contactID, strings.Join(parts, "; "))
+		t.Logf("t+%ds contact %s companies: %s", 2*i, contactID, strings.Join(parts, "; "))
 	}
+	return nil
 }
 
 // checkRealPairUnassociated confirms contact fromID has no association to
