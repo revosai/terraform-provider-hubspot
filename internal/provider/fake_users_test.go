@@ -19,6 +19,12 @@ package provider_test
 //     spec does not define omission semantics; the provider never relies on
 //     them (it always sends every field it knows), so this choice is benign,
 //   - Super Admins cannot be removed (400),
+//   - a user provisioned through the API is pending until they accept the
+//     invitation, and HubSpot rejects ANY firstName/lastName in a PUT for a
+//     pending user (even unchanged) with 400 "Unable to update name: …
+//     USER_NOT_ON_ANY_HUBS" — observed on a real portal (2026-12-07,
+//     correlationId 01a2528a-…). Seeded users are active unless Pending is set;
+//     activateUser simulates accepting the invitation,
 //   - teams report their members (userIds = primary, secondaryUserIds).
 // Unverified on a real portal, and therefore knobs rather than defaults:
 // HubSpot ignoring a team removal on PUT (userPutKeepsTeams) and a removed
@@ -43,7 +49,10 @@ type fakeUser struct {
 	PrimaryTeamID    string   `json:"primaryTeamId,omitempty"`
 	SecondaryTeamIDs []string `json:"secondaryTeamIds,omitempty"`
 	SuperAdmin       bool     `json:"superAdmin"`
-	SendWelcomeEmail bool     `json:"sendWelcomeEmail"`
+	// Pending: invited but not yet accepted (not serialized; HubSpot does
+	// not expose it).
+	Pending          bool `json:"-"`
+	SendWelcomeEmail bool `json:"sendWelcomeEmail"`
 }
 
 type fakeTeam struct {
@@ -154,6 +163,15 @@ func (f *fakeHubSpot) editUserOOB(id string, edit func(u *fakeUser)) {
 	if u := f.userStore().users[id]; u != nil {
 		edit(u)
 		u.RoleIDs = roleIDsOf(u.RoleID)
+	}
+}
+
+// activateUser simulates the user accepting their invitation.
+func (f *fakeHubSpot) activateUser(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if u := f.userStore().users[id]; u != nil {
+		u.Pending = false
 	}
 }
 
@@ -355,6 +373,7 @@ func (s *fakeUsers) create(w http.ResponseWriter, r *http.Request) {
 	s.counter++
 	u.ID = strconv.Itoa(s.counter)
 	u.RoleIDs = roleIDsOf(u.RoleID)
+	u.Pending = true // API-provisioned users must accept their invitation first
 	s.users[u.ID] = u
 	resp := *u
 	resp.SendWelcomeEmail = welcome
@@ -409,6 +428,15 @@ func (s *fakeUsers) update(w http.ResponseWriter, r *http.Request, id string) {
 	u := s.users[id]
 	if u == nil {
 		writeHubSpotError(w, http.StatusNotFound, "OBJECT_NOT_FOUND", "user "+id+" not found")
+		return
+	}
+	_, hasFirst := body["firstName"]
+	_, hasLast := body["lastName"]
+	if u.Pending && (hasFirst || hasLast) {
+		writeHubSpotError(w, http.StatusBadRequest, "", "Unable to update name: java.util.concurrent.ExecutionException: "+
+			"com.hubspot.apicaller.exceptions.ApiFailure: Api[name=user-preferences-client, httpMethod=PUT, "+
+			"subPath=profile/update-name-for-user] Failed to process your request. Error code was '400'. Error message was: "+
+			`{"status":"error","message":"USER_NOT_ON_ANY_HUBS"}`)
 		return
 	}
 	next := *u

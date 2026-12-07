@@ -11,10 +11,13 @@ package provider_test
 // What TestAccReal_userLifecycle does to the portal: it provisions ONE user
 // with the address tf_acc_test_<random>@example.com (example.com is reserved
 // by RFC 2606 and accepts no mail), send_welcome_email = false and no role,
-// so no paid seat is assigned. It renames the user, and — when the portal has
-// at least two teams — adds and then removes secondary teams to verify that
-// HubSpot drops a removed team on PUT. Destroy removes the user, and
-// CheckDestroy verifies on the real API that the user is no longer served.
+// so no paid seat is assigned. It tries to rename the user, which HubSpot
+// refuses for a user who has not accepted the invitation (the provider must
+// report that clearly), and — when the portal has at least two teams — adds
+// and then removes secondary teams to verify that HubSpot drops a removed
+// team on PUT, which also proves that team updates work for a pending user.
+// Destroy removes the user, and CheckDestroy verifies on the real API that
+// the user is no longer served (verified 2026-12-07: GET answers 404).
 // The sweeper removes leaked tf_acc_test_ users (never Super Admins).
 
 import (
@@ -147,7 +150,8 @@ resource "hubspot_user" "test" {
 	return cfg + "}\n"
 }
 
-// TestAccReal_userLifecycle: provision → perpetual-diff guard → rename →
+// TestAccReal_userLifecycle: provision → perpetual-diff guard → rename
+// refused (the invitation is never accepted) →
 // (with ≥2 teams) add two secondary teams, then drop one → import by ID and
 // by email → destroy, confirmed against the real API.
 func TestAccReal_userLifecycle(t *testing.T) {
@@ -175,18 +179,18 @@ func TestAccReal_userLifecycle(t *testing.T) {
 			},
 		},
 		{
-			Config: realUserConfig(email, "OpenTofu", ""),
-			ConfigPlanChecks: resource.ConfigPlanChecks{
-				PreApply:             []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
-				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
-			},
+			// The test user can never accept the invitation (example.com),
+			// and HubSpot refuses to rename a user who has not: the provider
+			// must say so instead of passing on HubSpot's raw 400.
+			Config:      realUserConfig(email, "OpenTofu", ""),
+			ExpectError: regexp.MustCompile(`(?s)accepted\s+their\s+invitation`),
 		},
 	}
-	last := realUserConfig(email, "OpenTofu", "")
+	last := realUserConfig(email, "Terraform", "")
 	if len(teams) >= 2 {
 		a, b := teams[0].ID, teams[1].ID
-		both := realUserConfig(email, "OpenTofu", hclIDs(a, b))
-		one := realUserConfig(email, "OpenTofu", hclIDs(a))
+		both := realUserConfig(email, "Terraform", hclIDs(a, b))
+		one := realUserConfig(email, "Terraform", hclIDs(a))
 		steps = append(steps,
 			resource.TestStep{
 				Config: both,
