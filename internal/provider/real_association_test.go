@@ -23,6 +23,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -95,6 +96,15 @@ func TestAccReal_associationLifecycle(t *testing.T) {
 			},
 			{
 				Config: realAssociationConfig(company, email, `[]`),
+				// Diagnostics (2026-12-07): under OpenTofu the refresh after
+				// this step once saw a label again although the apply's
+				// confirming read did not. Log the contact's company
+				// associations over ~10s to see whether HubSpot re-adds
+				// "Primary" or auto-associates a domain company.
+				Check: func(_ *terraform.State) error {
+					logRealContactCompanies(t, fromID, 6)
+					return nil
+				},
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply:             []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
@@ -119,6 +129,46 @@ func TestAccReal_associationLifecycle(t *testing.T) {
 			},
 		},
 	})
+}
+
+// logRealContactCompanies logs every company association (and label) of a
+// contact, polling n times two seconds apart. Diagnostics only.
+func logRealContactCompanies(t *testing.T, contactID string, n int) {
+	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
+	p := "/crm/v4/objects/contacts/" + url.PathEscape(contactID) + "/associations/companies?limit=500"
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			time.Sleep(2 * time.Second)
+		}
+		var page struct {
+			Results []struct {
+				ToObjectID       json.Number `json:"toObjectId"`
+				AssociationTypes []struct {
+					Category string  `json:"category"`
+					TypeID   int64   `json:"typeId"`
+					Label    *string `json:"label"`
+				} `json:"associationTypes"`
+			} `json:"results"`
+		}
+		status, errBody, err := realAPIJSON(token, http.MethodGet, p, nil, &page)
+		if err != nil || status != http.StatusOK {
+			t.Logf("diagnostics: GET %s: status %d err %v %s", p, status, err, errBody)
+			continue
+		}
+		var parts []string
+		for _, r := range page.Results {
+			var types []string
+			for _, at := range r.AssociationTypes {
+				label := "<unlabeled>"
+				if at.Label != nil {
+					label = *at.Label
+				}
+				types = append(types, fmt.Sprintf("%s/%d %q", at.Category, at.TypeID, label))
+			}
+			parts = append(parts, fmt.Sprintf("company %s: [%s]", r.ToObjectID.String(), strings.Join(types, ", ")))
+		}
+		t.Logf("diagnostics: t+%ds contact %s companies: %s", 2*i, contactID, strings.Join(parts, "; "))
+	}
 }
 
 // checkRealPairUnassociated confirms contact fromID has no association to
