@@ -26,7 +26,7 @@ Target: Go, terraform-plugin-framework (protocol v6). Auth: HubSpot `pat-` token
 
 ### Tier 2 — defensible, second wave
 
-- `hubspot_user` (`settings/v3/users`): create/deprovision, `role_id`, `primary_team_id`, `secondary_team_ids`. Roles and teams **cannot be created via API** → `hubspot_role` / `hubspot_team` are data sources only. Must tolerate SCIM-managed users. Spec in §2 → "People" (shipped in Phase 5; team changes are in-place, never a replace — see there).
+- `hubspot_user` (`settings/v3/users`): create/deprovision, `role_id`, `primary_team_id`, `secondary_team_ids`. Roles **cannot be created via API** → `hubspot_role` is a data source only. Teams *were* read-only when this was written; HubSpot has since shipped a Teams write API (`/settings/teams/2026-09`, GA), so a `hubspot_team` resource is planned next to the `hubspot_team` data source (see `dev-docs/ROADMAP.md`). Must tolerate SCIM-managed users. Spec in §2 → "People" (shipped in Phase 5; team changes are in-place, never a replace — see there).
 - `hubspot_form` (Forms v3, new-editor `formType: hubspot` only) and `hubspot_currency` / FX rates — full APIs, low effort.
 - Property validation rules — folded into `hubspot_property` as a `validation` block (dedicated `/crm/v3/property-validations/...` API; a differentiator, almost nobody knows it exists).
 - `hubspot_workflow` — **raw-JSON resource, planned Phase 4 (pre-1.0).** Automation v4 has full CRUD and PUT-full-replace + `revisionId` optimistic locking that fits Terraform; the API is **beta**, which is acceptable per the roadmap's API stability policy (beta APIs are in scope with guardrails). Ship as `flow_json` (jsonencode) with semantic-equality diffing and GET-then-PUT revisionId handling, documented as beta-backed; typed action blocks only if/when the API stabilizes. Workflow backup/rollback/promotion is the loudest admin pain (see use-case research).
@@ -167,7 +167,7 @@ Backed by the User Provisioning API (`/settings/v3/users`, stable; the date-vers
 - Read `GET /settings/v3/users/{userId}` (`?idProperty=EMAIL` to address by email) → `{id, email, firstName, lastName, roleId, roleIds[], primaryTeamId, secondaryTeamIds[], superAdmin, sendWelcomeEmail}`. `sendWelcomeEmail` is only populated on the provisioning response; later reads return `false`.
 - Update `PUT /settings/v3/users/{userId}` `{firstName, lastName, roleId, primaryTeamId, secondaryTeamIds[]}` — **email cannot be changed**. HubSpot does not document what an omitted field means on this PUT (the competitor provider refuses to send a name-only PUT for that reason).
 - Delete `DELETE /settings/v3/users/{userId}` → 204 ("Removes a user").
-- Roles `GET /settings/v3/users/roles` → `{results: [{id, name, requiresBillingWrite}]}`. Teams `GET /settings/v3/users/teams` → `{results: [{id, name, userIds[], secondaryUserIds[]}]}`. Neither paginates; neither can be written.
+- Roles `GET /settings/v3/users/roles` → `{results: [{id, name, requiresBillingWrite}]}`. Teams `GET /settings/v3/users/teams` → `{results: [{id, name, userIds[], secondaryUserIds[]}]}`. Neither paginates; neither can be written through these endpoints (teams can through the newer Teams API, `/settings/teams/2026-09` — planned `hubspot_team` resource).
 
 #### `hubspot_user`
 - `email` (req) → `RequiresReplace`. Replacing deprovisions the user and provisions a new one: HubSpot unassigns the old user's records and the new user gets a fresh invitation, so the plan carries a **warning** (decision #6).
