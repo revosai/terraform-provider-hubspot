@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Provisions a HubSpot user and manages their role and team assignment (/settings/v3/users). Requires the settings.users.read and settings.users.write scopes; assigning or removing a role that carries a paid seat (see hubspot_role.requires_billing_write) also requires billing-write.
   Only configured attributes are managed. first_name, last_name, role_id, primary_team_id and secondary_team_ids take HubSpot's current value when left out of the configuration, and changes made in HubSpot (by an admin or by SCIM) to those attributes are not drift. Removing an attribute from the configuration stops managing it; it does not clear it in HubSpot. This makes it safe to adopt users whose lifecycle is partly managed elsewhere.
-  Roles and teams cannot be created through HubSpot's API: create them in the HubSpot UI and look them up with the hubspot_role and hubspot_team data sources.
+  Roles (permission sets) cannot be created through HubSpot's API: create them in the HubSpot UI and look them up with the hubspot_role data source. Look up existing teams with the hubspot_team data source (HubSpot's Teams API can also create teams; a hubspot_team resource is planned).
   Creating a user can send an invitation (see send_welcome_email) and, with a role that has a paid seat, assign that seat. Creating a user whose email already exists in the account fails: import the existing user instead.
   Changing email forces replacement: the user is removed and a new one is provisioned (HubSpot unassigns the old user's records), so the plan carries a warning. All other attributes update in place.
   Destroying the resource removes the user from the account. A Super Admin cannot be removed through the API: destroy fails with a hint to use terraform state rm (or tofu state rm).
@@ -17,7 +17,7 @@ Provisions a HubSpot user and manages their role and team assignment (`/settings
 
 **Only configured attributes are managed.** `first_name`, `last_name`, `role_id`, `primary_team_id` and `secondary_team_ids` take HubSpot's current value when left out of the configuration, and changes made in HubSpot (by an admin or by SCIM) to those attributes are not drift. Removing an attribute from the configuration stops managing it; it does **not** clear it in HubSpot. This makes it safe to adopt users whose lifecycle is partly managed elsewhere.
 
-Roles and teams cannot be created through HubSpot's API: create them in the HubSpot UI and look them up with the `hubspot_role` and `hubspot_team` data sources.
+Roles (permission sets) cannot be created through HubSpot's API: create them in the HubSpot UI and look them up with the `hubspot_role` data source. Look up existing teams with the `hubspot_team` data source (HubSpot's Teams API can also create teams; a `hubspot_team` resource is planned).
 
 Creating a user can send an invitation (see `send_welcome_email`) and, with a role that has a paid seat, assign that seat. Creating a user whose email already exists in the account fails: import the existing user instead.
 
@@ -28,7 +28,7 @@ Destroying the resource **removes the user** from the account. A Super Admin can
 ## Example Usage
 
 ```terraform
-# Teams and roles are created in the HubSpot UI; look them up by name.
+# Roles are created in the HubSpot UI; look roles and existing teams up by name.
 data "hubspot_role" "sales_rep" {
   name = "Sales Rep"
 }

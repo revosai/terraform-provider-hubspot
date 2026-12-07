@@ -5,6 +5,9 @@ pain and API readiness; timelines are intentionally absent — phases ship
 when they're done. Engineering detail behind each phase lives in
 [`dev-docs/ROADMAP.md`](./dev-docs/ROADMAP.md).
 
+_API statuses last verified against HubSpot's developer docs and changelog
+(through the November 2026 Rollup): **2026-12-04**._
+
 ## API stability policy
 
 **Beta HubSpot APIs are in scope.** A public-beta API (e.g. Automation v4
@@ -46,10 +49,28 @@ Planned improvements:
    required for webhook resources).
 2. Migrate CI test credentials to a service key to gain 7-day-grace
    rotation and per-key request logs.
-3. When HubSpot ships a service-key management API (creation is UI-only
-   today): evaluate `hubspot_service_key` resource/data source and
+3. When HubSpot ships a service-key management API (creation and rotation
+   are still UI-only and service keys are still in public beta as of
+   2026-12-04): evaluate `hubspot_service_key` resource/data source and
    ephemeral-resource support (short-lived credential handling).
 4. Re-evaluate defaults at service-key GA.
+
+HubSpot disabled creating **new legacy private apps** on 2026-09-28 (new
+accounts) and 2026-10-26 (existing accounts); existing private-app tokens
+keep working. For a new credential, a service key is now the path.
+
+### ⚠️ Next: migrate to HubSpot's date-based API paths
+
+HubSpot is retiring numbered API versions. Endpoints under `/v1/`–`/v3/`
+become **unsupported after September 2027**, and `v4` endpoints on
+**2027-03-30**; "unsupported" means no further bug or security fixes.
+The provider calls `/crm/v3/...` (properties, groups, pipelines, schemas,
+lists), `/crm/v4/...` (association labels) and `/automation/v4/flows`
+(workflows), so every resource needs to move to the date-based paths (e.g.
+`/crm/properties/2026-09`, `/crm/pipelines/2026-09`). HubSpot advises
+migrating straight to date-based paths and promises per-endpoint replacement
+docs with its March 2027 release. `hubspot_workflow` is the most urgent
+(see Phase 4).
 
 All read-only glue data sources have now shipped (see above), including the
 Phase 2 additions (pipeline, object schema, association labels).
@@ -87,7 +108,18 @@ login.
 |---|---|---|
 | `hubspot_list` (dynamic/static/snapshot, JSON filter tree) | Lists v3 | ✅ shipped |
 | `hubspot_list_membership` (static lists, fixtures; authoritative record IDs) | Lists v3 | ✅ shipped |
-| `hubspot_webhook_settings`, `hubspot_webhook_subscription` (public apps; needs a developer API key) | Webhooks v3 | planned |
+| Webhooks — scope under review (see below) | Webhooks Journal management API / legacy app webhooks | ⏸ re-scoping |
+
+The original webhooks plan (`hubspot_webhook_settings`,
+`hubspot_webhook_subscription` on Webhooks v3 with a developer API key) is
+on hold. HubSpot's v3 webhooks API, and its date-based successor
+`/app-webhooks/2026-09`, work only for **legacy public apps**, which become
+unsupported in September 2027. Apps on HubSpot's new developer platform
+declare push webhooks in project files (`*-hsmeta.json`), outside any API.
+The forward-looking option is the **Webhooks Journal subscription API**
+(`/webhooks-journal/subscriptions/2026-09`). It needs a new provider
+credential: an app's OAuth client-credentials token, neither a `pat-` token
+nor a developer API key. It also has no update endpoint.
 
 ### Phase 4 — workflows (v0.6, beta API)
 
@@ -99,6 +131,17 @@ automation).
 |---|---|---|
 | `hubspot_workflow` (raw JSON flow graph, `revisionId` optimistic locking) | Automation v4 (**beta**) | ✅ shipped |
 | `data.hubspot_workflow` (lookup by flow ID or exact name) | Automation v4 (**beta**) | ✅ shipped |
+| Migrate `hubspot_workflow` to the Automation Workflows API | Workflows `2027-03-beta` (**beta**) | ⚠️ needed before 2027-03-30 |
+
+HubSpot's new **Automation Workflows API** (`/automation/workflows/2027-03-beta/workflows`,
+public beta since the 2026-09 release) "replaces the legacy v2, v3, and v4
+workflow read and write endpoints". `v4` endpoints lose support on
+2027-03-30. The new API has a different flow shape (`triggerCriteria`,
+`startActionId`, flat `actions`), a separate async publish step,
+archive-via-update instead of `DELETE`, a validate endpoint, revision
+history, and granular scopes (`workflows.read/.write/.publish/.delete`
+instead of `automation`). A batch endpoint maps legacy (v3) workflow IDs to
+the new flow IDs.
 
 ### Reporting — dashboards & reports (v0.3, beta API)
 
@@ -114,15 +157,20 @@ UI-built template.
 | `hubspot_dashboard` (permissions, widget membership via `report_ids`, clone, archive-on-destroy) | Analytics Reporting (**beta**) | ✅ shipped |
 | `hubspot_report` (clone from a template report, metadata + permissions, archive-on-destroy) | Analytics Reporting (**beta**) | ✅ shipped |
 | `data.hubspot_dashboard(s)`, `data.hubspot_report(s)` (lookup/search + `raw_json` snapshots for git) | Analytics Reporting (**beta**) | ✅ shipped |
-| Report configuration (query/visualization) as code | none — no public format yet | ⏳ blocked on HubSpot |
-| Widget positioning | none — layout is read-only | ⏳ blocked on HubSpot |
+| Reporting tags (create/rename/delete tags; tag ↔ report/dashboard associations, max 5 per asset) | Analytics Reporting (**beta**) `/tags` | 🔓 unblocked — candidate |
+| Report configuration (query/visualization) as code | none — the beta "does not yet support a report's configuration" | ⏳ blocked on HubSpot |
+| Widget positioning | none — layout is read-only; added widgets are appended | ⏳ blocked on HubSpot |
+
+`2027-03-beta` is still the newest Reporting API version (verified
+2026-12-04).
 
 ### Phase 5 — people + escape hatch (v0.7)
 
 | Resource | Notes |
 |---|---|
 | `hubspot_user` | ✅ shipped — provisioning, names, role/team assignment; only configured attributes are managed (safe alongside SCIM); destroy removes the user, Super Admins refused |
-| `data.hubspot_team`, `data.hubspot_role` | ✅ shipped — teams and roles are read-only in HubSpot's API, so they are data sources (lookup by ID or exact name) |
+| `data.hubspot_team`, `data.hubspot_role` | ✅ shipped — lookup by ID or exact name. Roles are read-only in HubSpot's API |
+| `hubspot_team` (resource) | 📋 planned — HubSpot's Teams API (`/settings/teams/2026-09`, GA) now creates, renames, nests and deletes teams; the data source stays for teams managed elsewhere |
 | `hubspot_crm_record` | ✅ shipped — deliberately generic escape hatch for seed/fixture records (upsert by unique property; manages only listed properties; redacted `sensitive_properties`; GDPR delete for contacts). Not a replacement for typed record resources — see the README FAQ |
 | "Sensitive data in state" guide | ✅ shipped — what lands in state, redaction, encrypted backends (incl. OpenTofu state encryption), erasure requests |
 | `hubspot_association` | ✅ shipped — record-to-record edges for fixtures; labels by name (portal-specific type IDs resolved at plan time), authoritative per record pair |
@@ -138,27 +186,42 @@ Terraform Registry and the OpenTofu Registry.
 
 Forms (new editor), currencies/FX rates, typed workflow action blocks,
 typed list filter blocks, options management on HubSpot-defined enums,
-webhooks v4 journal subscriptions, CMS-domain data sources.
+webhooks journal subscriptions, CMS-domain data sources.
+
+**Newly unblocked (HubSpot shipped an API since this roadmap was written,
+verified 2026-12-04).** These are candidates awaiting prioritisation, not
+commitments:
+
+| Candidate | Backing API | Status | Tier |
+|---|---|---|---|
+| Pipeline rules (no backwards moves, no skipped stages, allowed creation stages, deal approval stages) and per-stage edit permissions (teams/users) | Pipeline Rules `/crm/pipelines-rules/2026-09` | **GA** (2026-09 release) | Pro/Enterprise; approval stages Sales Hub Enterprise |
+| Team management (create/rename/delete, nesting, primary/secondary members) | Teams `/settings/teams/2026-09` | **GA** (2026-09 release) — **now planned** as the `hubspot_team` resource (Phase 5) | not stated |
+| Seat assignment on users (`seatNames`) | User API `/settings/users/2026-09` | **GA** (2026-09 release) | not stated |
+| Lead scoring scores (fit/intent criteria groups, draft → publish) | Lead Scoring `/marketing/lead-scoring/2027-03-beta` | **beta** | could not confirm |
+| Reporting tags | Analytics Reporting `2027-03-beta` | **beta** | as the Reporting beta (per-portal opt-in) |
+| Forms (new editor) | Marketing Forms (date-based beta) | **beta** (2026-09 release); `/marketing/v3/forms` still works but is a legacy path | not stated |
+| Currencies/FX rates | Multicurrency `/settings/currencies/2026-09` | GA (automatic-rate currencies can't be set manually) | not stated |
+| Typed workflow action blocks | Workflows `action-types` catalogue (typed input-field definitions) | **beta** — a discoverable catalogue, not yet a stable per-action schema | not stated |
 
 ## Out of scope — HubSpot has no public API
 
 These become roadmap candidates the moment HubSpot ships an API; today they
-cannot be managed by any provider:
+cannot be managed by any provider. Re-checked 2026-12-04; rows that HubSpot
+has since opened up moved to "Newly unblocked" above:
 
 | Feature | API status |
 |---|---|
 | Conditional stage properties (required per pipeline stage) | None — [most-requested gap](https://community.hubspot.com/t5/HubSpot-Ideas/Expose-conditional-stage-properties-via-API/idi-p/1011599) |
-| Pipeline rules, stage colors, pipeline team access | UI-only |
+| Stage colors, pipeline-level team access | UI-only (pipeline *rules* and per-stage edit permissions now have an API — see above) |
 | Field-level property permissions | UI-only (not enforced on API writes) |
-| Duplicate/dedupe rules | UI-only |
+| Duplicate/dedupe rules | Read-only beta (Data Quality API, `2027-03-beta`: duplicates and custom rules readable, not writable) |
 | Rollup property creation | UI-only (read-only via API) |
-| Lead scoring criteria | None |
 | Saved views / index-page filters | None (use `hubspot_list` instead) |
-| Team / role / seat creation | Read-only APIs → data sources |
-| Private apps & scopes | UI-only (the provider's own out-of-band credential) |
-| Private-app webhook subscriptions | UI-only |
+| Role (permission set) creation | Read-only API → data source (teams and seats now have write APIs — see above) |
+| Private apps / service keys & scopes | UI-only (the provider's own out-of-band credential) |
+| Private-app webhook subscriptions | UI / project files only (the Webhooks Journal API needs an app's client-credentials token) |
 | Email sending domains (DKIM/SPF/DMARC) | None |
-| Business units, tracking/consent settings | None |
+| Brands (formerly business units), tracking/consent settings | Brands read-only; tracking/consent client-side JS only |
 
 ## Input welcome
 
