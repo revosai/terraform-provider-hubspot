@@ -104,7 +104,11 @@ type userCreateWire struct {
 }
 
 // userUpdateWire is the PUT body. secondaryTeamIds is always sent (the full
-// set) so that an empty set really empties it.
+// set) so that an empty set really empties it. firstName/lastName are sent
+// only when they change: HubSpot rejects ANY name in the PUT for a user who
+// has not accepted the invitation yet (400 USER_NOT_ON_ANY_HUBS, observed on
+// a real portal 2026-12-07), which would otherwise block role and team
+// changes for invited users.
 type userUpdateWire struct {
 	FirstName        string   `json:"firstName,omitempty"`
 	LastName         string   `json:"lastName,omitempty"`
@@ -173,7 +177,9 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"first_name": optionalName("The user's first name. Unmanaged when not set. HubSpot treats the name as part of " +
-				"the user's global identity, so a change can show in every account the user belongs to."),
+				"the user's global identity, so a change can show in every account the user belongs to. HubSpot only " +
+				"changes the name of a user who has accepted their invitation: set the name at creation, or rename after " +
+				"the invitation is accepted (renaming a pending user fails with an explanation; nothing is changed)."),
 			"last_name": optionalName("The user's last name. Unmanaged when not set; see `first_name`."),
 			"role_id": optionalID("ID of the user's role (permission set), e.g. `data.hubspot_role.example.id`. " +
 				"Unmanaged when not set; removing it from the configuration does not unassign the role."),
@@ -292,6 +298,14 @@ func superAdminDetail(id string) string {
 		"Remove the Super Admin permission in HubSpot first, or stop managing the user without removing it: "+
 		"`terraform state rm <address>` (or `tofu state rm <address>`), or a `removed` block with "+
 		"`destroy = false`.", id)
+}
+
+// isPendingUserRenameError reports HubSpot's refusal to rename a user who
+// has not accepted the invitation yet.
+func isPendingUserRenameError(err error) bool {
+	var apiErr *client.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusBadRequest &&
+		strings.Contains(apiErr.Message, "USER_NOT_ON_ANY_HUBS")
 }
 
 func userPath(id string) string {
@@ -545,17 +559,16 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 	body := userUpdateWire{
-		FirstName:        current.FirstName,
-		LastName:         current.LastName,
 		RoleID:           current.RoleID,
 		PrimaryTeamID:    current.PrimaryTeamID,
 		SecondaryTeamIDs: append([]string{}, current.SecondaryTeamIDs...),
 	}
-	if v, ok := knownString(plan.FirstName); ok && !cfg.FirstName.IsNull() {
-		body.FirstName = v
+	renaming := false
+	if v, ok := knownString(plan.FirstName); ok && !cfg.FirstName.IsNull() && v != current.FirstName {
+		body.FirstName, renaming = v, true
 	}
-	if v, ok := knownString(plan.LastName); ok && !cfg.LastName.IsNull() {
-		body.LastName = v
+	if v, ok := knownString(plan.LastName); ok && !cfg.LastName.IsNull() && v != current.LastName {
+		body.LastName, renaming = v, true
 	}
 	if v, ok := knownString(plan.RoleID); ok && !cfg.RoleID.IsNull() {
 		body.RoleID = v
@@ -571,6 +584,14 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	}
 
 	if err := r.client.Put(ctx, userPath(id), body, nil); err != nil {
+		if renaming && isPendingUserRenameError(err) {
+			resp.Diagnostics.AddError("Cannot rename a HubSpot user who has not accepted the invitation",
+				fmt.Sprintf("HubSpot only changes the name of a user who has accepted their invitation, and user %s (%s) "+
+					"has not yet. Nothing was changed. Set first_name and last_name when the user is created, or apply "+
+					"the rename after the user has accepted their invitation.\n\nHubSpot's response: %s",
+					id, state.Email.ValueString(), err))
+			return
+		}
 		resp.Diagnostics.AddError("Unable to update HubSpot user", userErrorDetail("update user "+id, err))
 		return
 	}
