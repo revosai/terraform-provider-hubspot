@@ -189,6 +189,47 @@ func TestAccAssociation_putAppends(t *testing.T) {
 	})
 }
 
+// TestAccAssociation_labelReappearsAfterArchive: HubSpot can restore a label
+// just after the read that confirmed its removal (real portal, 2026-12-07).
+// The apply must not stop at one confirming read: it re-reads, archives the
+// label again, and converges. An existing pair also never gets the unlabeled
+// PUT again (the likely trigger).
+func TestAccAssociation_labelReappearsAfterArchive(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	contact, acme, _ := seedAssociationFixtures(f)
+	var defaultPutsBefore int
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             expectEdge(f, contact, acme),
+		Steps: []resource.TestStep{
+			{
+				Config: assocConfig(srv.URL, contact, acme, `["Primary"]`),
+				Check: func(_ *terraform.State) error {
+					defaultPutsBefore = f.assocDefaultPuts()
+					return nil
+				},
+			},
+			{
+				PreConfig: func() { f.setAssocLabelReappears(typePrimary, 1) },
+				Config:    assocConfig(srv.URL, contact, acme, `[]`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					expectEdge(f, contact, acme, typeUnlabeled),
+					func(_ *terraform.State) error {
+						if got := f.assocDefaultPuts(); got != defaultPutsBefore {
+							return fmt.Errorf("an existing pair got %d unlabeled PUT(s)", got-defaultPutsBefore)
+						}
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
 // TestAccAssociation_endpointChangeReplaces: moving the edge to another
 // record replaces it.
 func TestAccAssociation_endpointChangeReplaces(t *testing.T) {

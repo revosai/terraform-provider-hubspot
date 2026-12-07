@@ -22,6 +22,10 @@ package provider_test
 // Edges are stored in the direction they were written (the provider only
 // reads from→to). assocPutAppends (a knob) makes the labeled PUT append
 // instead of replace, in case the real API differs from the guide.
+// labelReappears (a knob) mirrors a real-portal race (2026-12-07, run
+// 47933135382): an archived label was gone on the read right after the
+// archive but back on every read after that. With the knob set for a type
+// ID, the second GET after archiving it restores it (once per arming).
 
 import (
 	"encoding/json"
@@ -40,6 +44,12 @@ type fakeAssociations struct {
 	edges       map[string]map[int64]bool // "from/fromId/to/toId" -> type IDs
 	putAppends  bool
 	putRequests int
+	// defaultPuts counts unlabeled (default) PUTs.
+	defaultPuts int
+	// labelReappears: type ID -> remaining restorations; restoreAfter:
+	// edge key -> type ID -> GETs to go before the label comes back.
+	labelReappears map[int64]int
+	restoreAfter   map[string]map[int64]int
 }
 
 // fakeDefaultTypeIDs are HubSpot's unlabeled default type IDs per direction.
@@ -58,7 +68,11 @@ func defaultTypeID(from, to string) int64 {
 
 func (f *fakeHubSpot) assocStore() *fakeAssociations {
 	if f.associations == nil {
-		f.associations = &fakeAssociations{edges: map[string]map[int64]bool{}}
+		f.associations = &fakeAssociations{
+			edges:          map[string]map[int64]bool{},
+			labelReappears: map[int64]int{},
+			restoreAfter:   map[string]map[int64]int{},
+		}
 	}
 	return f.associations
 }
@@ -98,6 +112,20 @@ func (f *fakeHubSpot) setAssocOOB(from, fromID, to, toID string, typeIDs ...int6
 		set[id] = true
 	}
 	s.edges[key] = set
+}
+
+// setAssocLabelReappears arms n restorations of an archived label.
+func (f *fakeHubSpot) setAssocLabelReappears(typeID int64, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.assocStore().labelReappears[typeID] = n
+}
+
+// assocDefaultPuts returns how many unlabeled PUTs were received.
+func (f *fakeHubSpot) assocDefaultPuts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.assocStore().defaultPuts
 }
 
 func (f *fakeHubSpot) setAssocPutAppends(on bool) {
@@ -165,6 +193,7 @@ func (f *fakeHubSpot) recordAssociationsRoute(w http.ResponseWriter, r *http.Req
 			s.edges[key] = map[int64]bool{}
 		}
 		s.edges[key][defaultTypeID(from, to)] = true
+		s.defaultPuts++
 		writeJSON(w, http.StatusOK, map[string]any{"status": "COMPLETE", "results": []any{}})
 	case len(rest) == 2 && r.Method == http.MethodPut:
 		to, toID := rest[0], rest[1]
@@ -214,6 +243,19 @@ func (f *fakeHubSpot) recordAssociationsRoute(w http.ResponseWriter, r *http.Req
 func (f *fakeHubSpot) listRecordAssociations(w http.ResponseWriter, r *http.Request, from, fromID, to string) {
 	s := f.assocStore()
 	prefix := from + "/" + fromID + "/" + to + "/"
+	for key, pending := range s.restoreAfter {
+		if !strings.HasPrefix(key, prefix) || s.edges[key] == nil {
+			continue
+		}
+		for typeID, left := range pending {
+			if left <= 1 {
+				s.edges[key][typeID] = true
+				delete(pending, typeID)
+			} else {
+				pending[typeID] = left - 1
+			}
+		}
+	}
 	var toIDs []string
 	for key := range s.edges {
 		if strings.HasPrefix(key, prefix) {
@@ -269,6 +311,13 @@ func (f *fakeHubSpot) associationBatchLabelsArchive(w http.ResponseWriter, r *ht
 				break
 			}
 			delete(s.edges[key], t.AssociationTypeID)
+			if s.labelReappears[t.AssociationTypeID] > 0 {
+				s.labelReappears[t.AssociationTypeID]--
+				if s.restoreAfter[key] == nil {
+					s.restoreAfter[key] = map[int64]int{}
+				}
+				s.restoreAfter[key][t.AssociationTypeID] = 2
+			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
