@@ -146,8 +146,9 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"changes made in HubSpot (by an admin or by SCIM) to those attributes are not drift. Removing an " +
 			"attribute from the configuration stops managing it; it does **not** clear it in HubSpot. This makes " +
 			"it safe to adopt users whose lifecycle is partly managed elsewhere.\n\n" +
-			"Roles and teams cannot be created through HubSpot's API: create them in the HubSpot UI and look them " +
-			"up with the `hubspot_role` and `hubspot_team` data sources.\n\n" +
+			"Roles (permission sets) cannot be created through HubSpot's API: create them in the HubSpot UI and look " +
+			"them up with the `hubspot_role` data source. Look up existing teams with the `hubspot_team` data source " +
+			"(HubSpot's Teams API can also create teams; a `hubspot_team` resource is planned).\n\n" +
 			"Creating a user can send an invitation (see `send_welcome_email`) and, with a role that has a paid " +
 			"seat, assign that seat. Creating a user whose email already exists in the account fails: import the " +
 			"existing user instead.\n\n" +

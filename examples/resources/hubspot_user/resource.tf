@@ -1,4 +1,4 @@
-# Teams and roles are created in the HubSpot UI; look them up by name.
+# Roles are created in the HubSpot UI; look roles and existing teams up by name.
 data "hubspot_role" "sales_rep" {
   name = "Sales Rep"
 }

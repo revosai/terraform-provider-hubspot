@@ -19,7 +19,7 @@ import (
 	"github.com/revosai/terraform-provider-hubspot/internal/client"
 )
 
-// The User Provisioning API exposes teams and roles read-only, as whole
+// The User Provisioning API lists teams and roles, read-only, as whole
 // unpaginated collections; both data sources look one up by ID or exact name.
 
 var (
@@ -106,8 +106,9 @@ func (d *teamDataSource) Metadata(_ context.Context, req datasource.MetadataRequ
 
 func (d *teamDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Looks up a HubSpot team by ID or exact name (`/settings/v3/users/teams`). Teams are " +
-			"created in the HubSpot UI — the API is read-only — and are assigned to users with `hubspot_user`. " +
+		MarkdownDescription: "Looks up a HubSpot team by ID or exact name (`/settings/v3/users/teams`), e.g. a team created in " +
+			"the HubSpot UI or by SCIM, to assign it to users with `hubspot_user`. (HubSpot's newer Teams API can " +
+			"also create and change teams; a `hubspot_team` resource is planned.) " +
 			"Requires the `settings.users.teams.read` scope.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
