@@ -72,7 +72,7 @@ resource "hubspot_user" "contractor" {
 
 ### Optional
 
-- `first_name` (String) The user's first name. Unmanaged when not set. HubSpot treats the name as part of the user's global identity, so a change can show in every account the user belongs to.
+- `first_name` (String) The user's first name. Unmanaged when not set. HubSpot treats the name as part of the user's global identity, so a change can show in every account the user belongs to. HubSpot only changes the name of a user who has accepted their invitation: set the name at creation, or rename after the invitation is accepted (renaming a pending user fails with an explanation; nothing is changed).
 - `last_name` (String) The user's last name. Unmanaged when not set; see `first_name`.
 - `primary_team_id` (String) ID of the user's primary team, e.g. `data.hubspot_team.example.id`. Unmanaged when not set. Must not also be listed in `secondary_team_ids`.
 - `role_id` (String) ID of the user's role (permission set), e.g. `data.hubspot_role.example.id`. Unmanaged when not set; removing it from the configuration does not unassign the role.

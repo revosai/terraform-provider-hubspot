@@ -141,7 +141,9 @@ func TestAccUser_lifecycle(t *testing.T) {
 				},
 			},
 			{
-				Config: userConfig(srv.URL, update),
+				// HubSpot only renames users who accepted their invitation.
+				PreConfig: func() { f.activateUser(f.userByEmail("jane.doe@example.com").ID) },
+				Config:    userConfig(srv.URL, update),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(userAddr, plancheck.ResourceActionUpdate)},
 				},
@@ -334,6 +336,67 @@ func TestAccUser_managedDrift(t *testing.T) {
 					}
 					return nil
 				}),
+			},
+		},
+	})
+}
+
+// TestAccUser_pendingUserRoleChange: a user who has not accepted the
+// invitation yet can still get a new role or teams. HubSpot rejects any name
+// in the PUT for such a user, so unchanged names must not be sent (real
+// portal, 2026-12-07: 400 USER_NOT_ON_ANY_HUBS).
+func TestAccUser_pendingUserRoleChange(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	seedUserDirectory(f)
+	cfg := func(role string) string {
+		return userConfig(srv.URL, fmt.Sprintf(`
+  email      = "invited@example.com"
+  first_name = "Invited"
+  last_name  = "User"
+  role_id    = %q`, role))
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkUsersDestroyed(f),
+		Steps: []resource.TestStep{
+			{Config: cfg("100")},
+			{
+				Config: cfg("101"),
+				Check: resource.ComposeTestCheckFunc(
+					expectFakeUser(f, func(u *fakeUser) error {
+						if u.RoleID != "101" || u.FirstName != "Invited" {
+							return fmt.Errorf("fake user after role change = %+v", u)
+						}
+						return nil
+					}),
+					func(_ *terraform.State) error {
+						reqs := f.userRequests()
+						last := reqs[len(reqs)-1]
+						if _, ok := last.Body["firstName"]; ok {
+							return fmt.Errorf("unchanged firstName was sent in the PUT: %v", last.Body)
+						}
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
+// TestAccUser_pendingUserRename: renaming a user who has not accepted the
+// invitation fails with an actionable error, not HubSpot's raw 400.
+func TestAccUser_pendingUserRename(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkUsersDestroyed(f),
+		Steps: []resource.TestStep{
+			{Config: userConfig(srv.URL, "  email = \"pending@example.com\"\n  first_name = \"Old\"")},
+			{
+				Config:      userConfig(srv.URL, "  email = \"pending@example.com\"\n  first_name = \"New\""),
+				ExpectError: regexp.MustCompile(`(?s)accepted\s+their\s+invitation`),
 			},
 		},
 	})
