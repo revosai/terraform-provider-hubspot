@@ -16,10 +16,12 @@ package provider_test
 // dev-docs/design/resource-model.md can be checked against the real portal.
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -53,9 +55,23 @@ func TestAccReal_currencyDataSources(t *testing.T) {
 	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
 	// The 2026-09 paths HubSpot documents answered an HTML 404 on the real
 	// portal (2026-12-08); record which documented prefix is routed.
+	// 2026-12-08: all three answered an HTML 404 for /company-currency, so
+	// probe every read endpoint on each prefix, plus account-info's currency
+	// fields.
 	for _, prefix := range []string{"/settings/currencies/2026-09", "/settings/currencies/2026-03", "/settings/v3/currencies"} {
-		status, _, err := realAPIBody(token, prefix+"/company-currency")
-		t.Logf("probe GET %s/company-currency → %d (err %v)", prefix, status, err)
+		for _, ep := range []string{"/company-currency", "/codes", "/exchange-rates/current", "/exchange-rates", "/central-fx-rates/information"} {
+			status, body, err := realAPIBody(token, prefix+ep)
+			if len(body) > 300 {
+				body = body[:300]
+			}
+			t.Logf("probe GET %s%s → %d (err %v): %s", prefix, ep, status, err, strings.Join(strings.Fields(body), " "))
+		}
+	}
+	if status, body, err := realAPIBody(token, "/account-info/v3/details"); err == nil {
+		var d map[string]any
+		_ = json.Unmarshal([]byte(body), &d)
+		t.Logf("probe GET /account-info/v3/details → %d: accountType=%v companyCurrency=%v additionalCurrencies=%v",
+			status, d["accountType"], d["companyCurrency"], d["additionalCurrencies"])
 	}
 	for _, p := range []string{
 		"/settings/v3/currencies/company-currency",
