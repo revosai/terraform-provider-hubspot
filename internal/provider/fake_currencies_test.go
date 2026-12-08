@@ -20,6 +20,13 @@ package provider_test
 //     currencies, POST /add-currency; manual rate writes for a supported
 //     currency are rejected (400) while automatic rates are on.
 //
+// Verified on a real portal (2026-12-08, a DEVELOPER_TEST portal with no
+// additional currencies): every documented prefix (/settings/currencies/
+// 2026-09, /2026-03, /settings/v3/currencies) is routed, but GET
+// /company-currency answers an HTML 404 while account-info reports the
+// company currency — modeled by companyRecordMissing, which a PUT clears
+// (assumed). Adding a rate is assumed not to clear it.
+//
 // Unverified on a real portal and therefore knobs, not facts: whether
 // /current lists hidden currencies (currentOmitsHidden; default: listed with
 // visibleInUI=false), and that POSTing a rate for a hidden currency keeps it
@@ -61,6 +68,10 @@ type fakeCurrencies struct {
 	counter     int
 	createsLeft int // remaining rate creations "today"
 	requests    []fakeCurrencyRequest
+
+	// companyRecordMissing makes GET /company-currency answer an HTML 404,
+	// as on a real portal that never set up multicurrency.
+	companyRecordMissing bool
 
 	// currentOmitsHidden makes GET /exchange-rates/current leave hidden
 	// currencies out (unverified real behaviour; see the file comment).
@@ -178,6 +189,21 @@ func (f *fakeHubSpot) currencyRequests() []fakeCurrencyRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.currencyStore().requests)
+}
+
+func (f *fakeHubSpot) setCompanyRecordMissing(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.currencyStore().companyRecordMissing = v
+}
+
+// accountCompanyCurrency is account-info's companyCurrency: the currencies
+// fake's company currency once it exists, else USD. Called with f.mu held.
+func (f *fakeHubSpot) accountCompanyCurrency() string {
+	if f.currencies == nil {
+		return "USD"
+	}
+	return f.currencies.company
 }
 
 // --- store logic ------------------------------------------------------------
@@ -304,6 +330,12 @@ func (f *fakeHubSpot) currenciesRoute(w http.ResponseWriter, r *http.Request, re
 func (f *fakeHubSpot) companyCurrencyRoute(w http.ResponseWriter, r *http.Request, s *fakeCurrencies, body map[string]any) {
 	switch r.Method {
 	case http.MethodGet:
+		if s.companyRecordMissing {
+			w.Header().Set("Content-Type", "text/html;charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("<html><body><h2>HTTP ERROR 404</h2><p>Resource not found</p></body></html>"))
+			return
+		}
 	case http.MethodPut:
 		code, _ := body["currencyCode"].(string)
 		if _, ok := s.codes[code]; !ok {
@@ -311,6 +343,7 @@ func (f *fakeHubSpot) companyCurrencyRoute(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		s.company = code
+		s.companyRecordMissing = false
 		if s.unsupported[code] {
 			s.central = false
 		}

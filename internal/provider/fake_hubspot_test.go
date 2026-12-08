@@ -452,11 +452,12 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.crmObjectsRoute(w, r, parts[3:])
 		return
 	}
-	// settings/v3/currencies/... — currencies resources and data sources (see
-	// fake_currencies_test.go). The documented /settings/currencies/2026-09
-	// paths are not routed on the real API (HTML 404, 2026-12-08), so the
-	// fake does not serve them either.
-	if len(parts) >= 3 && parts[0] == "settings" && parts[1] == "v3" && parts[2] == "currencies" {
+	// settings/currencies/{2026-09|2026-03}/... and settings/v3/currencies/...
+	// — currencies resources and data sources (see fake_currencies_test.go).
+	// The real API routes all three prefixes (2026-12-08).
+	if len(parts) >= 3 && parts[0] == "settings" &&
+		((parts[1] == "currencies" && (parts[2] == "2026-09" || parts[2] == "2026-03")) ||
+			(parts[1] == "v3" && parts[2] == "currencies")) {
 		f.currenciesRoute(w, r, parts[3:])
 		return
 	}
@@ -897,7 +898,7 @@ func (f *fakeHubSpot) accountInfo(w http.ResponseWriter, r *http.Request) {
 		"portalId":            f.portalID,
 		"accountType":         "STANDARD",
 		"timeZone":            "US/Eastern",
-		"companyCurrency":     "USD",
+		"companyCurrency":     f.accountCompanyCurrency(),
 		"uiDomain":            "app.hubspot.com",
 		"dataHostingLocation": "na1",
 	})

@@ -65,7 +65,7 @@ func checkCurrenciesHidden(f *fakeHubSpot) resource.TestCheckFunc {
 // never edit an existing one.
 func expectRateWrites(f *fakeHubSpot, posts, patches int) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		p := countCurrencyRequests(f, http.MethodPost, "/currencies/exchange-rates")
+		p := countCurrencyRequests(f, http.MethodPost, "/currencies/2026-09/exchange-rates")
 		q := countCurrencyRequests(f, http.MethodPatch, "")
 		if p != posts || q != patches {
 			return fmt.Errorf("rate writes: %d POST / %d PATCH, want %d / %d", p, q, posts, patches)
@@ -260,7 +260,7 @@ func TestAccCurrency_automaticRates(t *testing.T) {
 						if n := countCurrencyRequests(f, http.MethodPost, "/central-fx-rates/add-currency"); n != 1 {
 							return fmt.Errorf("add-currency requests = %d, want 1", n)
 						}
-						if n := countCurrencyRequests(f, http.MethodPost, "/currencies/exchange-rates"); n != 0 {
+						if n := countCurrencyRequests(f, http.MethodPost, "/currencies/2026-09/exchange-rates"); n != 0 {
 							return fmt.Errorf("manual rate creations = %d, want 0", n)
 						}
 						return nil
@@ -491,5 +491,61 @@ func TestAccCurrencyCodesDataSource(t *testing.T) {
 				resource.TestCheckTypeSetElemNestedAttrs(ds, "codes.*", map[string]string{"code": "USD", "name": "US Dollar"}),
 			),
 		}},
+	})
+}
+
+// TestAccCurrencies_noCompanyCurrencyRecord: on a portal that never set up
+// multicurrency, GET /company-currency answers an HTML 404 (real portal,
+// 2026-12-08) and account-info has the company currency. Everything must
+// work from that.
+func TestAccCurrencies_noCompanyCurrencyRecord(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.setCompanyRecordMissing(true)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: providerConfig(srv.URL) + `data "hubspot_currencies" "all" {}`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("data.hubspot_currencies.all", tfjsonpath.New("company_currency"), knownvalue.StringExact("EUR")),
+				statecheck.ExpectKnownValue("data.hubspot_currencies.all", tfjsonpath.New("currencies"), knownvalue.ListExact(nil)),
+			},
+		}},
+	})
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      currencyConfig(srv.URL, "EUR", `conversion_rate = "1"`),
+				ExpectError: regexp.MustCompile(`(?s)EUR.*company currency`),
+			},
+			{
+				Config: currencyConfig(srv.URL, "USD", `conversion_rate = "0.92"`),
+				Check:  expectCurrency(f, "USD", 0.92, true, 1),
+			},
+		},
+	})
+	f.setCompanyRecordMissing(true)
+	addr := "hubspot_company_currency.this"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: companyCurrencyConfig(srv.URL, "EUR"),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("currency_code"), knownvalue.StringExact("EUR")),
+				},
+			},
+			{
+				PreConfig: func() { f.setCompanyRecordMissing(true) },
+				Config:    companyCurrencyConfig(srv.URL, "EUR"),
+				PlanOnly:  true,
+			},
+			{
+				ResourceName:      addr,
+				ImportState:       true,
+				ImportStateId:     "company_currency",
+				ImportStateVerify: true,
+			},
+		},
 	})
 }
