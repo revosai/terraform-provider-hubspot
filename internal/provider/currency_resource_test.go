@@ -65,7 +65,7 @@ func checkCurrenciesHidden(f *fakeHubSpot) resource.TestCheckFunc {
 // never edit an existing one.
 func expectRateWrites(f *fakeHubSpot, posts, patches int) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		p := countCurrencyRequests(f, http.MethodPost, "/2026-09/exchange-rates")
+		p := countCurrencyRequests(f, http.MethodPost, "/currencies/exchange-rates")
 		q := countCurrencyRequests(f, http.MethodPatch, "")
 		if p != posts || q != patches {
 			return fmt.Errorf("rate writes: %d POST / %d PATCH, want %d / %d", p, q, posts, patches)
@@ -122,7 +122,7 @@ func TestAccCurrency_lifecycle(t *testing.T) {
 				// Numerically equal: only the spelling in state changes, no
 				// API write.
 				Config: currencyConfig(srv.URL, "USD", `conversion_rate = "0.9250000"`),
-				Check: expectRateWrites(f, 2, 0),
+				Check:  expectRateWrites(f, 2, 0),
 			},
 			{
 				Config: currencyConfig(srv.URL, "USD", "conversion_rate = \"0.925\"\nvisible = false"),
@@ -260,7 +260,7 @@ func TestAccCurrency_automaticRates(t *testing.T) {
 						if n := countCurrencyRequests(f, http.MethodPost, "/central-fx-rates/add-currency"); n != 1 {
 							return fmt.Errorf("add-currency requests = %d, want 1", n)
 						}
-						if n := countCurrencyRequests(f, http.MethodPost, "/2026-09/exchange-rates"); n != 0 {
+						if n := countCurrencyRequests(f, http.MethodPost, "/currencies/exchange-rates"); n != 0 {
 							return fmt.Errorf("manual rate creations = %d, want 0", n)
 						}
 						return nil

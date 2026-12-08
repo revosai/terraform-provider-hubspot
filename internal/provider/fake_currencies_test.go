@@ -3,10 +3,10 @@
 
 package provider_test
 
-// Stateful fake of the Multicurrency settings API (/settings/currencies/2026-09)
+// Stateful fake of the Multicurrency settings API (/settings/v3/currencies)
 // for hubspot_company_currency, hubspot_currency and the hubspot_currencies /
 // hubspot_currency_codes data sources, modeled on HubSpot's 2026-09 spec and
-// guide. It emulates:
+// guide (same shapes; the real API does not route the dated 2026-09 path). It emulates:
 //   - GET/PUT /company-currency (`id` is the currency code; PUT validates the
 //     code and turns automatic rates off for an unsupported currency),
 //   - GET /codes,
