@@ -142,8 +142,8 @@ func (r *currencyResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Computed: true,
 				MarkdownDescription: "How many units of the company currency one unit of this currency is worth, as a " +
 					"decimal string, e.g. `\"0.92\"`. HubSpot rounds to 6 decimals; values are compared numerically " +
-					"after that rounding, so `\"0.920\"` and `\"0.92\"` are the same rate. A change updates the " +
-					"current rate in place. Exactly one of `conversion_rate` and `automatic_rates = true` must be " +
+					"after that rounding, so `\"0.920\"` and `\"0.92\"` are the same rate. A change adds a new " +
+					"rate effective immediately; earlier rates stay in HubSpot's rate history. Exactly one of `conversion_rate` and `automatic_rates = true` must be " +
 					"set; with automatic rates this attribute shows HubSpot's current rate.",
 				Validators: []validator.String{positiveDecimal{}},
 			},
@@ -528,14 +528,18 @@ func (r *currencyResource) Update(ctx context.Context, req resource.UpdateReques
 		return
 	}
 	if !plan.AutomaticRates.ValueBool() && !ratesEquivalent(plan.ConversionRate.ValueString(), cur.ConversionRate.String()) {
-		var patched exchangeRateWire
-		if err := r.client.Patch(ctx, currenciesPath+"/exchange-rates/"+cur.ID, map[string]any{
-			"conversionRate": json.Number(plan.ConversionRate.ValueString()),
-		}, &patched); err != nil {
+		// A new rate effective now (HubSpot keeps dated rates): the
+		// old rate stays in the history for the period it covered.
+		var added exchangeRateWire
+		if err := r.client.Post(ctx, currenciesPath+"/exchange-rates", map[string]any{
+			"fromCurrencyCode": code,
+			"conversionRate":   json.Number(plan.ConversionRate.ValueString()),
+		}, &added); err != nil {
 			resp.Diagnostics.AddError("Unable to update HubSpot exchange rate",
-				currencyErrorDetail("update the exchange rate of "+code, err))
+				currencyErrorDetail("add a new exchange rate for "+code, err))
 			return
 		}
+		cur = &added
 	}
 	if cur.VisibleInUI != plan.Visible.ValueBool() {
 		if err := r.setVisibility(ctx, cur, plan.Visible.ValueBool()); err != nil {
