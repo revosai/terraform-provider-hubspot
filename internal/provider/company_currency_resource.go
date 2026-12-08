@@ -53,7 +53,7 @@ func (r *companyCurrencyResource) Metadata(_ context.Context, req resource.Metad
 func (r *companyCurrencyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages the portal's **company currency** (Multicurrency settings API, " +
-			"`/settings/currencies/2026-09`): the currency of deal amount totals and reports, and the currency every " +
+			"`/settings/v3/currencies`): the currency of deal amount totals and reports, and the currency every " +
 			"other currency's exchange rate converts to. Requires the `settings.currencies.read` and " +
 			"`settings.currencies.write` scopes.\n\n" +
 			"A portal always has a company currency, so this resource is a **singleton**: creating it adopts the " +

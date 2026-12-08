@@ -69,7 +69,7 @@ func (d *currenciesDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Reads the portal's currency settings: the company currency, whether automatic exchange " +
 			"rate updates are on, and the current exchange rate of every other currency (Multicurrency settings " +
-			"API, `/settings/currencies/2026-09`). Requires the `settings.currencies.read` scope.",
+			"API, `/settings/v3/currencies`). Requires the `settings.currencies.read` scope.",
 		Attributes: map[string]schema.Attribute{
 			"company_currency": schema.StringAttribute{
 				Computed:            true,
@@ -173,7 +173,7 @@ func (d *currencyCodesDataSource) Metadata(_ context.Context, req datasource.Met
 func (d *currencyCodesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Lists every currency HubSpot supports, usable as `hubspot_currency.currency_code` or " +
-			"`hubspot_company_currency.currency_code` (`GET /settings/currencies/2026-09/codes`). Requires the " +
+			"`hubspot_company_currency.currency_code` (`GET /settings/v3/currencies/codes`). Requires the " +
 			"`settings.currencies.read` scope.",
 		Attributes: map[string]schema.Attribute{
 			"codes": schema.ListNestedAttribute{

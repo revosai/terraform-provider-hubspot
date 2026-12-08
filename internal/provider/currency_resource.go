@@ -35,7 +35,9 @@ var (
 	_ resource.ResourceWithModifyPlan     = &currencyResource{}
 )
 
-const currenciesPath = "/settings/currencies/2026-09"
+// currenciesPath is the legacy v3 path: the dated /settings/currencies/2026-09
+// paths HubSpot documents answered an HTML 404 on a real portal (2026-12-08).
+const currenciesPath = "/settings/v3/currencies"
 
 var (
 	currencyCodeRegexp = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -111,7 +113,7 @@ func (positiveDecimal) ValidateString(_ context.Context, req validator.StringReq
 func (r *currencyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages an additional currency of the portal and its exchange rate to the company " +
-			"currency (Multicurrency settings API, `/settings/currencies/2026-09`). Requires the " +
+			"currency (Multicurrency settings API, `/settings/v3/currencies`). Requires the " +
 			"`settings.currencies.read` and `settings.currencies.write` scopes; how many currencies a portal may " +
 			"have depends on its subscription.\n\n" +
 			"Either set `conversion_rate` to maintain the rate yourself, or `automatic_rates = true` to let HubSpot " +

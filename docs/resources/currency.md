@@ -3,14 +3,14 @@
 page_title: "hubspot_currency Resource - hubspot"
 subcategory: ""
 description: |-
-  Manages an additional currency of the portal and its exchange rate to the company currency (Multicurrency settings API, /settings/currencies/2026-09). Requires the settings.currencies.read and settings.currencies.write scopes; how many currencies a portal may have depends on its subscription.
+  Manages an additional currency of the portal and its exchange rate to the company currency (Multicurrency settings API, /settings/v3/currencies). Requires the settings.currencies.read and settings.currencies.write scopes; how many currencies a portal may have depends on its subscription.
   Either set conversion_rate to maintain the rate yourself, or automatic_rates = true to let HubSpot keep it up to date (needs automatic exchange rate updates turned on in the portal's currency settings). While automatic updates are on, HubSpot rejects manual rates for every currency it supports; the provider checks this at plan time.
   HubSpot cannot delete a currency. Destroying this resource hides it (as visible = false does); records keep their amounts in it. Creating the resource again for a hidden currency adds a new rate and shows it again. A currency that is already visible in HubSpot must be imported, not created. Changing currency_code replaces the resource: the old currency is hidden and the new one added.
 ---
 
 # hubspot_currency (Resource)
 
-Manages an additional currency of the portal and its exchange rate to the company currency (Multicurrency settings API, `/settings/currencies/2026-09`). Requires the `settings.currencies.read` and `settings.currencies.write` scopes; how many currencies a portal may have depends on its subscription.
+Manages an additional currency of the portal and its exchange rate to the company currency (Multicurrency settings API, `/settings/v3/currencies`). Requires the `settings.currencies.read` and `settings.currencies.write` scopes; how many currencies a portal may have depends on its subscription.
 
 Either set `conversion_rate` to maintain the rate yourself, or `automatic_rates = true` to let HubSpot keep it up to date (needs *automatic exchange rate updates* turned on in the portal's currency settings). While automatic updates are on, HubSpot rejects manual rates for every currency it supports; the provider checks this at plan time.
 

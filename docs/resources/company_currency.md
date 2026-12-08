@@ -3,14 +3,14 @@
 page_title: "hubspot_company_currency Resource - hubspot"
 subcategory: ""
 description: |-
-  Manages the portal's company currency (Multicurrency settings API, /settings/currencies/2026-09): the currency of deal amount totals and reports, and the currency every other currency's exchange rate converts to. Requires the settings.currencies.read and settings.currencies.write scopes.
+  Manages the portal's company currency (Multicurrency settings API, /settings/v3/currencies): the currency of deal amount totals and reports, and the currency every other currency's exchange rate converts to. Requires the settings.currencies.read and settings.currencies.write scopes.
   A portal always has a company currency, so this resource is a singleton: creating it adopts the current setting and changes it if it differs (the plan warns when it would). Use it at most once per portal. If automatic exchange rate updates are on and the new currency is one they do not support, HubSpot turns them off.
   Destroying the resource changes nothing in HubSpot: there is no way to unset the company currency, so it is only removed from the state, with a warning.
 ---
 
 # hubspot_company_currency (Resource)
 
-Manages the portal's **company currency** (Multicurrency settings API, `/settings/currencies/2026-09`): the currency of deal amount totals and reports, and the currency every other currency's exchange rate converts to. Requires the `settings.currencies.read` and `settings.currencies.write` scopes.
+Manages the portal's **company currency** (Multicurrency settings API, `/settings/v3/currencies`): the currency of deal amount totals and reports, and the currency every other currency's exchange rate converts to. Requires the `settings.currencies.read` and `settings.currencies.write` scopes.
 
 A portal always has a company currency, so this resource is a **singleton**: creating it adopts the current setting and changes it if it differs (the plan warns when it would). Use it at most once per portal. If automatic exchange rate updates are on and the new currency is one they do not support, HubSpot turns them off.
 
