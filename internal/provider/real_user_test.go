@@ -13,12 +13,14 @@ package provider_test
 // by RFC 2606 and accepts no mail), send_welcome_email = false and no role,
 // so no paid seat is assigned. It tries to rename the user, which HubSpot
 // refuses for a user who has not accepted the invitation (the provider must
-// report that clearly), and — when the portal has at least two teams — adds
-// and then removes secondary teams to verify that HubSpot drops a removed
-// team on PUT, which also proves that team updates work for a pending user.
-// Destroy removes the user, and CheckDestroy verifies on the real API that
-// the user is no longer served (verified 2026-12-07: GET answers 404).
-// The sweeper removes leaked tf_acc_test_ users (never Super Admins).
+// report that clearly). It creates two teams named tf_acc_test_… (with
+// hubspot_team), adds both as the user's secondary teams and then removes
+// one — HubSpot's user PUT cannot remove a team (verified 2026-12-08), so
+// this exercises the provider's Teams API removal, for a pending user.
+// Destroy removes the user and the teams, and CheckDestroy verifies on the
+// real API that none of them is served any more (users: GET answers 404,
+// verified 2026-12-07). The sweepers remove leaked tf_acc_test_ users (never
+// Super Admins) and teams.
 
 import (
 	"fmt"
@@ -27,6 +29,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 
@@ -136,8 +139,20 @@ func TestAccReal_roleDataSource(t *testing.T) {
 	})
 }
 
+// realUserTeams names the two tf_acc_test_ teams the user test creates for
+// its secondary-team steps (set once per test run).
+var realUserTeams [2]string
+
 func realUserConfig(email, first, teams string) string {
 	cfg := realProviderConfig() + fmt.Sprintf(`
+resource "hubspot_team" "a" {
+  name = %q
+}
+
+resource "hubspot_team" "b" {
+  name = %q
+}
+`, realUserTeams[0], realUserTeams[1]) + fmt.Sprintf(`
 resource "hubspot_user" "test" {
   email              = %q
   first_name         = %q
@@ -152,15 +167,13 @@ resource "hubspot_user" "test" {
 
 // TestAccReal_userLifecycle: provision → perpetual-diff guard → rename
 // refused (the invitation is never accepted) →
-// (with ≥2 teams) add two secondary teams, then drop one → import by ID and
+// add two secondary teams (its own tf_acc_test_ teams), then drop one —
+// HubSpot's PUT cannot remove a team, so this exercises the Teams API
+// removal → import by ID and
 // by email → destroy, confirmed against the real API.
 func TestAccReal_userLifecycle(t *testing.T) {
 	requireRealPortal(t)
-	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
-	teams, err := realAPIDirectory(token, "teams")
-	if err != nil {
-		t.Fatalf("listing teams (check the token's scopes): %v", err)
-	}
+	realUserTeams = [2]string{randomRealName("user_team_"), randomRealName("user_team_")}
 	email := randomRealName("user_") + "@" + realTestUserDomain
 	addr := "hubspot_user.test"
 
@@ -186,36 +199,27 @@ func TestAccReal_userLifecycle(t *testing.T) {
 			ExpectError: regexp.MustCompile(`(?s)accepted\s+their\s+invitation`),
 		},
 	}
-	last := realUserConfig(email, "Terraform", "")
-	if len(teams) >= 2 {
-		a, b := teams[0].ID, teams[1].ID
-		both := realUserConfig(email, "Terraform", hclIDs(a, b))
-		one := realUserConfig(email, "Terraform", hclIDs(a))
-		steps = append(steps,
-			resource.TestStep{
-				Config: both,
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
-				},
-				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(addr, tfjsonpath.New("secondary_team_ids"), strSet(a, b)),
-				},
+	both := realUserConfig(email, "Terraform", "[hubspot_team.a.id, hubspot_team.b.id]")
+	one := realUserConfig(email, "Terraform", "[hubspot_team.a.id]")
+	steps = append(steps,
+		resource.TestStep{
+			Config: both,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 			},
-			resource.TestStep{
-				// The behavior under test: HubSpot drops a removed team.
-				Config: one,
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
-				},
-				ConfigStateChecks: []statecheck.StateCheck{
-					statecheck.ExpectKnownValue(addr, tfjsonpath.New("secondary_team_ids"), strSet(a)),
-				},
+			Check: checkRealUserSecondaryTeams(addr, "hubspot_team.a", "hubspot_team.b"),
+		},
+		resource.TestStep{
+			// The behaviour under test: the user leaves team b. HubSpot's
+			// user PUT cannot do that; the provider uses the Teams API.
+			Config: one,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 			},
-		)
-		last = one
-	} else {
-		t.Logf("portal has %d teams; the team add/remove steps need at least 2 and are left out", len(teams))
-	}
+			Check: checkRealUserSecondaryTeams(addr, "hubspot_team.a"),
+		},
+	)
+	last := one
 	steps = append(steps,
 		resource.TestStep{
 			Config:                  last,
@@ -236,9 +240,38 @@ func TestAccReal_userLifecycle(t *testing.T) {
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-		CheckDestroy:             checkRealUsersDestroyed,
+		CheckDestroy:             resource.ComposeTestCheckFunc(checkRealUsersDestroyed, checkRealTeamsDestroyed),
 		Steps:                    steps,
 	})
+}
+
+// checkRealUserSecondaryTeams compares the user's secondary teams on the real
+// API with the IDs of the given hubspot_team resources.
+func checkRealUserSecondaryTeams(userAddr string, teamAddrs ...string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		var want []string
+		for _, a := range teamAddrs {
+			want = append(want, s.RootModule().Resources[a].Primary.ID)
+		}
+		sort.Strings(want)
+		var u struct {
+			SecondaryTeamIDs []string `json:"secondaryTeamIds"`
+		}
+		p := "/settings/v3/users/" + url.PathEscape(s.RootModule().Resources[userAddr].Primary.ID)
+		status, errBody, err := realAPIJSON(os.Getenv("HUBSPOT_ACCESS_TOKEN"), http.MethodGet, p, nil, &u)
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return fmt.Errorf("GET %s returned status %d: %s", p, status, errBody)
+		}
+		got := append([]string{}, u.SecondaryTeamIDs...)
+		sort.Strings(got)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			return fmt.Errorf("user secondary teams on the real API = %v, want %v", got, want)
+		}
+		return nil
+	}
 }
 
 // checkRealUsersDestroyed confirms every hubspot_user in state is no longer
