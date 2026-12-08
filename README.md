@@ -95,6 +95,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
 - **Phase 5 (shipped):** `hubspot_user` with `hubspot_team` / `hubspot_role` data sources, and the fixture escape hatch `hubspot_crm_record` + `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
+- **Also planned for v0.8:** currencies — company currency, additional currencies with manual or automatic exchange rates, currency data sources
 
 Beta HubSpot APIs are in scope (documented as beta-backed, raw-JSON schemas
 while the API moves). Some admin features **cannot** be managed by any
