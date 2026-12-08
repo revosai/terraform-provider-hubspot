@@ -279,6 +279,37 @@ func TestAccTeam_memberSetsAreIndependent(t *testing.T) {
 	})
 }
 
+// TestAccTeam_membersUnknownAtPlan: member IDs of users created in the same
+// apply are unknown at plan time; validation must not crash on them (real
+// portal, 2026-12-08: "Value Conversion Error … Received unknown value").
+func TestAccTeam_membersUnknownAtPlan(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkTeamsDestroyed(f),
+		Steps: []resource.TestStep{
+			{
+				Config: providerConfig(srv.URL) + `
+resource "hubspot_user" "member" {
+  email = "member@example.com"
+}
+
+resource "hubspot_team" "test" {
+  name               = "Partner Desk"
+  primary_user_ids   = []
+  secondary_user_ids = [hubspot_user.member.id]
+}
+`,
+				Check: func(s *terraform.State) error {
+					member := s.RootModule().Resources["hubspot_user.member"].Primary.ID
+					return expectTeamMembers(f, "hubspot_team.test", []string{}, []string{member})(s)
+				},
+			},
+		},
+	})
+}
+
 // TestAccTeam_primaryMovesUser: making a user a primary member moves them off
 // their previous primary team (one primary team per user).
 func TestAccTeam_primaryMovesUser(t *testing.T) {
