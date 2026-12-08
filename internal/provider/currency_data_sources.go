@@ -69,7 +69,7 @@ func (d *currenciesDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Reads the portal's currency settings: the company currency, whether automatic exchange " +
 			"rate updates are on, and the current exchange rate of every other currency (Multicurrency settings " +
-			"API, `/settings/v3/currencies`). Requires the `settings.currencies.read` scope.",
+			"API, `/settings/currencies/2026-09`). Requires the `settings.currencies.read` scope.",
 		Attributes: map[string]schema.Attribute{
 			"company_currency": schema.StringAttribute{
 				Computed:            true,
@@ -102,8 +102,8 @@ func (d *currenciesDataSource) Configure(_ context.Context, req datasource.Confi
 }
 
 func (d *currenciesDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
-	var company companyCurrencyWire
-	if err := d.client.Get(ctx, currenciesPath+"/company-currency", nil, &company); err != nil {
+	company, err := readCompanyCurrency(ctx, d.client)
+	if err != nil {
 		resp.Diagnostics.AddError("Unable to read HubSpot company currency", currencyErrorDetail("read the company currency", err))
 		return
 	}
@@ -140,7 +140,7 @@ func (d *currenciesDataSource) Read(ctx context.Context, _ datasource.ReadReques
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, currenciesModel{
-		CompanyCurrency:             types.StringValue(company.ID),
+		CompanyCurrency:             types.StringValue(company),
 		CentralExchangeRatesEnabled: types.BoolValue(info.Enabled),
 		Currencies:                  list,
 	})...)
@@ -173,7 +173,7 @@ func (d *currencyCodesDataSource) Metadata(_ context.Context, req datasource.Met
 func (d *currencyCodesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Lists every currency HubSpot supports, usable as `hubspot_currency.currency_code` or " +
-			"`hubspot_company_currency.currency_code` (`GET /settings/v3/currencies/codes`). Requires the " +
+			"`hubspot_company_currency.currency_code` (`GET /settings/currencies/2026-09/codes`). Requires the " +
 			"`settings.currencies.read` scope.",
 		Attributes: map[string]schema.Attribute{
 			"codes": schema.ListNestedAttribute{

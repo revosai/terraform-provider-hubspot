@@ -255,10 +255,10 @@ A record-to-record edge for fixtures (contact ↔ company, deal ↔ company, cus
 
 ### Currencies: `hubspot_company_currency`, `hubspot_currency` (+ `hubspot_currencies` / `hubspot_currency_codes` data sources)
 
-Backed by the Multicurrency settings API at **`/settings/v3/currencies`**. HubSpot documents the same endpoints as `/settings/currencies/2026-09` and `/settings/currencies/2026-03` (identical shapes), but on a real portal (2026-12-08) the 2026-09 path answered an HTML 404 — not routed — so the provider uses the legacy v3 path (the real-portal test probes all three prefixes). Paths below are relative to that base. Scopes `settings.currencies.read` (reads) and `settings.currencies.write` (writes). How many currencies a portal may have depends on its subscription.
+Backed by the Multicurrency settings API (`/settings/currencies/2026-09`, GA; `/settings/currencies/2026-03` and `/settings/v3/currencies` serve the same shapes — all three are routed, verified 2026-12-08). Scopes `settings.currencies.read` (reads) and `settings.currencies.write` (writes). How many currencies a portal may have depends on its subscription.
 
-**Wire facts (2026-09 spec + guide; relative to the base path):**
-- `GET /company-currency` → `{id, createdAt}` — `id` **is the currency code**. `PUT /company-currency {currencyCode}` → 200 `CompanyCurrency`. There is no "unset": a portal always has a company currency.
+**Wire facts (2026-09 spec + guide):**
+- `GET /company-currency` → `{id, createdAt}` — `id` **is the currency code**. **Real-portal finding (2026-12-08):** on a portal that never set up multicurrency (a `DEVELOPER_TEST` portal with no additional currencies) it answers an **HTML 404** on every prefix, while `GET /account-info/v3/details` reports `companyCurrency: USD`. The provider therefore falls back to account-info's `companyCurrency` on a 404 (no extra scope needed). What makes the record appear (a `PUT`, or adding a currency) is unverified; the fake assumes a `PUT`. `PUT /company-currency {currencyCode}` → 200 `CompanyCurrency`. There is no "unset": a portal always has a company currency.
 - `GET /codes` → `{results[{currencyCode, currencyName}]}` — the supported codes; no paging.
 - `ExchangeRate = {id, fromCurrencyCode, toCurrencyCode, conversionRate (number), effectiveAt, createdAt, updatedAt, visibleInUI}`. `toCurrencyCode` is the company currency; `conversionRate` converts *from* the currency *to* the company currency.
 - `POST /exchange-rates {fromCurrencyCode, conversionRate, effectiveAt?}` → 200 `ExchangeRate` — adds a currency, or adds a new (dated) rate for an existing one. `conversionRate > 0`, rounded to 6 decimals. **At most 1,000 rate creations per day** (single + batch).

@@ -3,12 +3,12 @@
 page_title: "hubspot_currency_codes Data Source - hubspot"
 subcategory: ""
 description: |-
-  Lists every currency HubSpot supports, usable as hubspot_currency.currency_code or hubspot_company_currency.currency_code (GET /settings/v3/currencies/codes). Requires the settings.currencies.read scope.
+  Lists every currency HubSpot supports, usable as hubspot_currency.currency_code or hubspot_company_currency.currency_code (GET /settings/currencies/2026-09/codes). Requires the settings.currencies.read scope.
 ---
 
 # hubspot_currency_codes (Data Source)
 
-Lists every currency HubSpot supports, usable as `hubspot_currency.currency_code` or `hubspot_company_currency.currency_code` (`GET /settings/v3/currencies/codes`). Requires the `settings.currencies.read` scope.
+Lists every currency HubSpot supports, usable as `hubspot_currency.currency_code` or `hubspot_company_currency.currency_code` (`GET /settings/currencies/2026-09/codes`). Requires the `settings.currencies.read` scope.
 
 ## Example Usage
 

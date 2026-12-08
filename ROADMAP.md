@@ -178,7 +178,7 @@ UI-built template.
 ### Currencies (shipped)
 
 Multi-currency configuration as code via the Multicurrency settings API
-(`/settings/v3/currencies`; the documented dated `2026-09` path is not routed yet): the company currency, additional
+(`/settings/currencies/2026-09`, GA): the company currency, additional
 account currencies with manual or automatic exchange rates, and their
 visibility. Scopes: `settings.currencies.read` (read) and
 `settings.currencies.write` (manage).
@@ -223,7 +223,7 @@ commitments:
 | Lead scoring scores (fit/intent criteria groups, draft → publish) | Lead Scoring `/marketing/lead-scoring/2027-03-beta` | **beta** | could not confirm |
 | Reporting tags | Analytics Reporting `2027-03-beta` | **beta** | as the Reporting beta (per-portal opt-in) |
 | Forms (new editor) | Marketing Forms (date-based beta) | **beta** (2026-09 release); `/marketing/v3/forms` still works but is a legacy path | not stated |
-| Currencies/FX rates | Multicurrency `/settings/v3/currencies` | GA — **shipped** (see "Currencies") | not stated |
+| Currencies/FX rates | Multicurrency `/settings/currencies/2026-09` | GA — **shipped** (see "Currencies") | not stated |
 | Typed workflow action blocks | Workflows `action-types` catalogue (typed input-field definitions) | **beta** — a discoverable catalogue, not yet a stable per-action schema | not stated |
 
 ## Out of scope — HubSpot has no public API

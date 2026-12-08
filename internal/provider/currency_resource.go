@@ -35,9 +35,7 @@ var (
 	_ resource.ResourceWithModifyPlan     = &currencyResource{}
 )
 
-// currenciesPath is the legacy v3 path: the dated /settings/currencies/2026-09
-// paths HubSpot documents answered an HTML 404 on a real portal (2026-12-08).
-const currenciesPath = "/settings/v3/currencies"
+const currenciesPath = "/settings/currencies/2026-09"
 
 var (
 	currencyCodeRegexp = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -113,7 +111,7 @@ func (positiveDecimal) ValidateString(_ context.Context, req validator.StringReq
 func (r *currencyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages an additional currency of the portal and its exchange rate to the company " +
-			"currency (Multicurrency settings API, `/settings/v3/currencies`). Requires the " +
+			"currency (Multicurrency settings API, `/settings/currencies/2026-09`). Requires the " +
 			"`settings.currencies.read` and `settings.currencies.write` scopes; how many currencies a portal may " +
 			"have depends on its subscription.\n\n" +
 			"Either set `conversion_rate` to maintain the rate yourself, or `automatic_rates = true` to let HubSpot " +
@@ -327,12 +325,29 @@ func ratesEquivalent(a, b string) bool {
 	return okA && okB && x == y
 }
 
-func (r *currencyResource) companyCurrency(ctx context.Context) (string, error) {
-	var c companyCurrencyWire
-	if err := r.client.Get(ctx, currenciesPath+"/company-currency", nil, &c); err != nil {
+// readCompanyCurrency returns the company currency. On a portal that never
+// set up multicurrency, GET /company-currency answers an HTML 404 (real
+// portal, 2026-12-08) while account-info still reports the company
+// currency, so a 404 falls back to account-info.
+func readCompanyCurrency(ctx context.Context, c *client.Client) (string, error) {
+	var cc companyCurrencyWire
+	err := c.Get(ctx, currenciesPath+"/company-currency", nil, &cc)
+	if err == nil {
+		return cc.ID, nil
+	}
+	if !client.IsNotFound(err) {
 		return "", err
 	}
-	return c.ID, nil
+	var info struct {
+		CompanyCurrency string `json:"companyCurrency"`
+	}
+	if err := c.Get(ctx, "/account-info/v3/details", nil, &info); err != nil {
+		return "", err
+	}
+	if info.CompanyCurrency == "" {
+		return "", errors.New("HubSpot reports no company currency (company-currency answered 404 and account-info has none)")
+	}
+	return info.CompanyCurrency, nil
 }
 
 // currentRates returns the current rate of every currency except the company
@@ -427,7 +442,7 @@ func (r *currencyResource) Create(ctx context.Context, req resource.CreateReques
 	}
 	code := plan.CurrencyCode.ValueString()
 
-	company, err := r.companyCurrency(ctx)
+	company, err := readCompanyCurrency(ctx, r.client)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read HubSpot company currency", currencyErrorDetail("read the company currency", err))
 		return

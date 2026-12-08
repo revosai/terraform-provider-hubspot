@@ -3,12 +3,12 @@
 page_title: "hubspot_currencies Data Source - hubspot"
 subcategory: ""
 description: |-
-  Reads the portal's currency settings: the company currency, whether automatic exchange rate updates are on, and the current exchange rate of every other currency (Multicurrency settings API, /settings/v3/currencies). Requires the settings.currencies.read scope.
+  Reads the portal's currency settings: the company currency, whether automatic exchange rate updates are on, and the current exchange rate of every other currency (Multicurrency settings API, /settings/currencies/2026-09). Requires the settings.currencies.read scope.
 ---
 
 # hubspot_currencies (Data Source)
 
-Reads the portal's currency settings: the company currency, whether automatic exchange rate updates are on, and the current exchange rate of every other currency (Multicurrency settings API, `/settings/v3/currencies`). Requires the `settings.currencies.read` scope.
+Reads the portal's currency settings: the company currency, whether automatic exchange rate updates are on, and the current exchange rate of every other currency (Multicurrency settings API, `/settings/currencies/2026-09`). Requires the `settings.currencies.read` scope.
 
 ## Example Usage
 

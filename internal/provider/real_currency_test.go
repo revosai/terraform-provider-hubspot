@@ -20,7 +20,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -29,8 +28,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
-
-var currencyCodePattern = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // realAPIBody GETs a path and returns the status and body.
 func realAPIBody(token, path string) (int, string, error) {
@@ -53,41 +50,37 @@ func realAPIBody(token, path string) (int, string, error) {
 func TestAccReal_currencyDataSources(t *testing.T) {
 	requireRealPortal(t)
 	token := os.Getenv("HUBSPOT_ACCESS_TOKEN")
-	// The 2026-09 paths HubSpot documents answered an HTML 404 on the real
-	// portal (2026-12-08); record which documented prefix is routed.
-	// 2026-12-08: all three answered an HTML 404 for /company-currency, so
-	// probe every read endpoint on each prefix, plus account-info's currency
-	// fields.
-	for _, prefix := range []string{"/settings/currencies/2026-09", "/settings/currencies/2026-03", "/settings/v3/currencies"} {
-		for _, ep := range []string{"/company-currency", "/codes", "/exchange-rates/current", "/exchange-rates", "/central-fx-rates/information"} {
-			status, body, err := realAPIBody(token, prefix+ep)
-			if len(body) > 300 {
-				body = body[:300]
-			}
-			t.Logf("probe GET %s%s → %d (err %v): %s", prefix, ep, status, err, strings.Join(strings.Fields(body), " "))
-		}
-	}
-	if status, body, err := realAPIBody(token, "/account-info/v3/details"); err == nil {
-		var d map[string]any
-		_ = json.Unmarshal([]byte(body), &d)
-		t.Logf("probe GET /account-info/v3/details → %d: accountType=%v companyCurrency=%v additionalCurrencies=%v",
-			status, d["accountType"], d["companyCurrency"], d["additionalCurrencies"])
-	}
+	// Raw answers for the record. GET /company-currency answers an HTML 404
+	// on a portal that never set up multicurrency (2026-12-08); the provider
+	// then falls back to account-info, so 404 is accepted there.
 	for _, p := range []string{
-		"/settings/v3/currencies/company-currency",
-		"/settings/v3/currencies/central-fx-rates/information",
-		"/settings/v3/currencies/central-fx-rates/unsupported-currencies",
-		"/settings/v3/currencies/exchange-rates/current",
-		"/settings/v3/currencies/exchange-rates?limit=100",
+		"/settings/currencies/2026-09/company-currency",
+		"/settings/currencies/2026-09/central-fx-rates/information",
+		"/settings/currencies/2026-09/central-fx-rates/unsupported-currencies",
+		"/settings/currencies/2026-09/exchange-rates/current",
+		"/settings/currencies/2026-09/exchange-rates?limit=100",
 	} {
 		status, body, err := realAPIBody(token, p)
 		if err != nil {
 			t.Fatalf("GET %s: %v", p, err)
 		}
-		if status != http.StatusOK {
+		if status != http.StatusOK && (status != http.StatusNotFound || !strings.HasSuffix(p, "/company-currency")) {
 			t.Fatalf("GET %s returned %d: %s (needs settings.currencies.read)", p, status, body)
 		}
-		t.Logf("GET %s → %s", p, body)
+		if len(body) > 2000 {
+			body = body[:2000]
+		}
+		t.Logf("GET %s → %d %s", p, status, strings.Join(strings.Fields(body), " "))
+	}
+	_, details, err := realAPIBody(token, "/account-info/v3/details")
+	if err != nil {
+		t.Fatalf("GET /account-info/v3/details: %v", err)
+	}
+	var account struct {
+		CompanyCurrency string `json:"companyCurrency"`
+	}
+	if err := json.Unmarshal([]byte(details), &account); err != nil || account.CompanyCurrency == "" {
+		t.Fatalf("account-info has no companyCurrency (err %v)", err)
 	}
 
 	resource.Test(t, resource.TestCase{
@@ -103,7 +96,7 @@ data "hubspot_currencies" "all" {}
 			),
 			ConfigStateChecks: []statecheck.StateCheck{
 				statecheck.ExpectKnownValue("data.hubspot_currencies.all", tfjsonpath.New("company_currency"),
-					knownvalue.StringRegexp(currencyCodePattern)),
+					knownvalue.StringExact(account.CompanyCurrency)),
 				statecheck.ExpectKnownValue("data.hubspot_currencies.all", tfjsonpath.New("central_exchange_rates_enabled"),
 					knownvalue.NotNull()),
 				statecheck.ExpectKnownValue("data.hubspot_currencies.all", tfjsonpath.New("currencies"), knownvalue.NotNull()),
