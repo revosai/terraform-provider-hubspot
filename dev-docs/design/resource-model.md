@@ -26,7 +26,7 @@ Target: Go, terraform-plugin-framework (protocol v6). Auth: HubSpot `pat-` token
 
 ### Tier 2 — defensible, second wave
 
-- `hubspot_user` (`settings/v3/users`): create/deprovision, `role_id`, `primary_team_id`, `secondary_team_ids`. Roles and teams **cannot be created via API** → `hubspot_role` / `hubspot_team` are data sources only. No selective team-removal API → replace semantics. Must tolerate SCIM-managed users.
+- `hubspot_user` (`settings/v3/users`): create/deprovision, `role_id`, `primary_team_id`, `secondary_team_ids`. Roles **cannot be created via API** → `hubspot_role` is a data source only. Teams *were* read-only when this was written; HubSpot has since shipped a Teams write API (`/settings/teams/2026-09`, GA), so a `hubspot_team` resource is planned next to the `hubspot_team` data source (see `dev-docs/ROADMAP.md`). Must tolerate SCIM-managed users. Spec in §2 → "People" (shipped in Phase 5; team changes are in-place, never a replace — see there).
 - `hubspot_form` (Forms v3, new-editor `formType: hubspot` only) and `hubspot_currency` / FX rates — full APIs, low effort.
 - Property validation rules — folded into `hubspot_property` as a `validation` block (dedicated `/crm/v3/property-validations/...` API; a differentiator, almost nobody knows it exists).
 - `hubspot_workflow` — **raw-JSON resource, planned Phase 4 (pre-1.0).** Automation v4 has full CRUD and PUT-full-replace + `revisionId` optimistic locking that fits Terraform; the API is **beta**, which is acceptable per the roadmap's API stability policy (beta APIs are in scope with guardrails). Ship as `flow_json` (jsonencode) with semantic-equality diffing and GET-then-PUT revisionId handling, documented as beta-backed; typed action blocks only if/when the API stabilizes. Workflow backup/rollback/promotion is the loudest admin pain (see use-case research).
@@ -158,6 +158,34 @@ Wire mapping: dashboards carry `specificPermissions` as an **array** of `{permis
 - Every item exposes all typed fields **plus `raw_json`**: the API object canonicalized (sorted keys, 2-space indent, trailing newline) with volatile view-tracking fields (`lastViewedAt`, `lastViewedByUserId`) stripped — so `local_file` snapshots committed to git diff only on real changes, and fields HubSpot adds later (e.g. a future report configuration) are captured without a provider release.
 - Sync-to-repo workflow (guide `reporting-as-code`): `import` blocks + `plan -generate-config-out` (Terraform and OpenTofu) to adopt existing dashboards/reports; `local_file` + `raw_json` for full-fidelity snapshots; `check` blocks for drift alerts. Terraform-only list resources (`terraform query`) are a possible later addition, never the documented primary path (decision #11).
 
+### People: `hubspot_user` (+ `hubspot_team` / `hubspot_role` data sources)
+
+Backed by the User Provisioning API (`/settings/v3/users`, stable; the date-versioned twin is `/settings/users/2026-03` with identical shapes). Free on every tier. Scopes: `settings.users.read` (user and role reads), `settings.users.write` (create, update, delete), `settings.users.teams.read` (teams). Assigning or removing a role that carries a **paid seat** (`requiresBillingWrite: true` on the role) also needs `billing-write`; a 403 on such a write is translated into that hint.
+
+**Wire shapes (from HubSpot's OpenAPI spec, 2026-03):**
+- Create `POST /settings/v3/users` `{email (req), sendWelcomeEmail (req), firstName, lastName, roleId, primaryTeamId, secondaryTeamIds[]}` → 201 `PublicUser`.
+- Read `GET /settings/v3/users/{userId}` (`?idProperty=EMAIL` to address by email) → `{id, email, firstName, lastName, roleId, roleIds[], primaryTeamId, secondaryTeamIds[], superAdmin, sendWelcomeEmail}`. `sendWelcomeEmail` is only populated on the provisioning response; later reads return `false`.
+- Update `PUT /settings/v3/users/{userId}` `{firstName, lastName, roleId, primaryTeamId, secondaryTeamIds[]}` — **email cannot be changed**. HubSpot does not document what an omitted field means on this PUT (the competitor provider refuses to send a name-only PUT for that reason).
+- Delete `DELETE /settings/v3/users/{userId}` → 204 ("Removes a user").
+- Roles `GET /settings/v3/users/roles` → `{results: [{id, name, requiresBillingWrite}]}`. Teams `GET /settings/v3/users/teams` → `{results: [{id, name, userIds[], secondaryUserIds[]}]}`. Neither paginates; neither can be written through these endpoints (teams can through the newer Teams API, `/settings/teams/2026-09` — planned `hubspot_team` resource).
+
+#### `hubspot_user`
+- `email` (req) → `RequiresReplace`. Replacing deprovisions the user and provisions a new one: HubSpot unassigns the old user's records and the new user gets a fresh invitation, so the plan carries a **warning** (decision #6).
+- `first_name`, `last_name`, `role_id`, `primary_team_id` (opt+computed strings), `secondary_team_ids` (opt+computed set). **Null = unmanaged:** an attribute left out of the configuration takes HubSpot's value and is never written, and removing an attribute from the configuration stops managing it without clearing it in HubSpot. This is the "manage only what is listed" rule of `hubspot_crm_record` applied to users. It makes adoption of SCIM- or UI-managed users safe (manage the role, leave the teams to SCIM) and side-steps the undocumented PUT-omission semantics: the PUT only ever carries configured fields, plus the current server value of every other role/team field so that nothing is cleared by omission. **Exception, learned on a real portal (2026-12-07):** `firstName`/`lastName` are sent only when they change, because HubSpot rejects *any* name in the PUT for a user who has not accepted the invitation yet (`400 Unable to update name: … USER_NOT_ON_ANY_HUBS`) — re-sending unchanged names blocked role and team changes for invited users. Renaming a pending user is impossible; the provider reports it as such (nothing changed). The API exposes no "pending" flag, so this cannot be checked at plan time.
+- Team changes are **in-place**. The design note above used to say "no selective team-removal API → replace semantics", but the 2026-03 spec's PUT carries the full `secondaryTeamIds` array, and replacing a user is far more destructive (record ownership, invitation, seat) than a failed removal. The PUT sends the full desired set; the confirming read compares it to the plan, and if HubSpot did not drop a team the apply fails with the observed state persisted (decision #9) instead of an "inconsistent result" crash. `primary_team_id` must not also appear in `secondary_team_ids` (plan-time validation when both are known).
+- `send_welcome_email` (opt, default `false`): create-time only. Later edits are ignored — no diff, no API call, no replace (re-inviting is not worth deprovisioning); the same convention as the `keepState*` plan modifiers. Defaulting to `false` keeps a `terraform apply` from emailing anyone unless asked.
+- Computed: `id` (numeric user ID), `super_admin`, `role_ids` (list — HubSpot can attach more than one permission set; `role_id` is the primary one).
+- Create: `POST`. On failure, a `GET ?idProperty=EMAIL` decides the message: if a user with that email already exists the error says to import it (decision #7: never auto-adopt). Then a confirming read by ID, which becomes state.
+- Read: `GET …/{id}`; 404 ⇒ remove from state.
+- Destroy: a **Super Admin** cannot be removed through the API — the provider refuses before calling HubSpot and suggests `terraform state rm` (decision #5: never fake success). Otherwise `DELETE …/{id}`, then a confirming read polled until the user is gone (404). Verified on a real portal (2026-12-07): after `DELETE`, `GET` by ID and by email answer 404 (unlike deleted lists).
+- Import: `{userId}` or the user's email (anything containing `@` is looked up with `idProperty=EMAIL`). Import never sets `send_welcome_email` (it stays `false`).
+- Real-portal note: creating a user may send an invitation and can consume a seat. The real-portal test uses `send_welcome_email = false`, no role (so no paid seat), and a `tf_acc_test_` email the sweeper recognizes; it needs the owner's explicit go-ahead before it is ever run.
+
+#### `hubspot_team`, `hubspot_role` (data sources)
+- Lookup by `id` xor exact `name`, with "not found" and "multiple matches" diagnostics (team and role names are not unique in HubSpot).
+- `hubspot_team` exposes `id`, `name`, `user_ids` (primary members) and `secondary_user_ids`; `hubspot_role` exposes `id`, `name`, `requires_billing_write`.
+- Roles are permission sets created in the HubSpot UI; a portal without any returns an empty list, so a name lookup fails with "not found" (a missing scope is a 403, reported as such).
+
 ## 3. Data sources (ship early — they unlock references to unmanaged config)
 
 `hubspot_property` / `hubspot_properties`, `hubspot_pipeline` (exposes `stages[]` with IDs — critical for referencing default-pipeline stages), `hubspot_object_schema`, `hubspot_owner` (by email), `hubspot_team`, `hubspot_role`, `hubspot_association_labels` (needed for HUBSPOT_DEFINED typeIds, e.g. primary company = 1), `hubspot_portal` (account-info: portal_id, time_zone). All name-based lookups need both "not found" and "multiple matches" diagnostics.
@@ -230,5 +258,5 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | webhook subscription | true delete |
 | dashboard | archive (restorable) + confirming read |
 | report | archive (restorable) + confirming read; imported reports too — use a `removed` block to release without archiving |
-| user | deprovision (hard remove; Super Admins not deletable via API) |
+| user | deprovision (`DELETE`) + confirming read; Super Admins refused with a `terraform state rm` hint |
 | crm_record | archive; optional GDPR purge flag |

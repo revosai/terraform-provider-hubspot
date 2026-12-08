@@ -26,6 +26,7 @@ returns an actionable error instead.
 | `hubspot_dashboard` | **Archives** the dashboard | Restorable in HubSpot. The reports on it are not affected. |
 | `hubspot_report` | **Archives** the report | Restorable in HubSpot — imported reports too; use a `removed` block with `destroy = false` to stop managing one without archiving it. |
 | `hubspot_workflow` | **Deletes** the workflow (moves it to HubSpot's deleted state) | Enrolled objects are unenrolled. Restorable in the HubSpot UI within 90 days. |
+| `hubspot_user` | **Removes** the user from the account, then confirms HubSpot no longer serves it | HubSpot unassigns the user's records. A **Super Admin** cannot be removed through the API: destroy fails at plan time with a hint to use `terraform state rm` (or a `removed` block). Changing `email` replaces the user (remove + provision) and the plan warns about it. |
 
 ## Common patterns
 

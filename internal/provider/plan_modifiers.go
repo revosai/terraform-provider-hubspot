@@ -66,6 +66,24 @@ func (keepStateSet) PlanModifySet(_ context.Context, req planmodifier.SetRequest
 	resp.PlanValue = req.StateValue
 }
 
+// keepStateBool is the bool counterpart of keepStateList.
+type keepStateBool struct{}
+
+func (keepStateBool) Description(_ context.Context) string {
+	return "Uses the prior state value after creation; configuration edits are ignored."
+}
+
+func (m keepStateBool) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (keepStateBool) PlanModifyBool(_ context.Context, req planmodifier.BoolRequest, resp *planmodifier.BoolResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || req.StateValue.IsNull() {
+		return
+	}
+	resp.PlanValue = req.StateValue
+}
+
 // requiresReplaceIfPriorNotNull returns a RequiresReplace string modifier for
 // create-time-only arguments (e.g. clone sources): a change forces
 // replacement only when the prior state value is non-null. Imported objects

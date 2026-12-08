@@ -168,7 +168,9 @@ UI-built template.
 
 | Resource | Notes |
 |---|---|
-| `hubspot_user` | Provisioning, role/team assignment (teams/roles themselves are read-only in HubSpot's API → data sources) |
+| `hubspot_user` | ✅ shipped — provisioning, names, role/team assignment; only configured attributes are managed (safe alongside SCIM); destroy removes the user, Super Admins refused |
+| `data.hubspot_team`, `data.hubspot_role` | ✅ shipped — lookup by ID or exact name. Roles are read-only in HubSpot's API |
+| `hubspot_team` (resource) | 📋 planned — HubSpot's Teams API (`/settings/teams/2026-09`, GA) now creates, renames, nests and deletes teams; the data source stays for teams managed elsewhere |
 | `hubspot_crm_record` | Deliberately generic escape hatch for seed/fixture records (upsert by unique property; manages only listed properties). Not a replacement for typed record resources — see the README FAQ |
 | `hubspot_association` | Record-to-record edges for fixtures |
 
@@ -192,7 +194,7 @@ commitments:
 | Candidate | Backing API | Status | Tier |
 |---|---|---|---|
 | Pipeline rules (no backwards moves, no skipped stages, allowed creation stages, deal approval stages) and per-stage edit permissions (teams/users) | Pipeline Rules `/crm/pipelines-rules/2026-09` | **GA** (2026-09 release) | Pro/Enterprise; approval stages Sales Hub Enterprise |
-| Team management (create/rename/delete, nesting, primary/secondary members) | Teams `/settings/teams/2026-09` | **GA** (2026-09 release) | not stated |
+| Team management (create/rename/delete, nesting, primary/secondary members) | Teams `/settings/teams/2026-09` | **GA** (2026-09 release) — **now planned** as the `hubspot_team` resource (Phase 5) | not stated |
 | Seat assignment on users (`seatNames`) | User API `/settings/users/2026-09` | **GA** (2026-09 release) | not stated |
 | Lead scoring scores (fit/intent criteria groups, draft → publish) | Lead Scoring `/marketing/lead-scoring/2027-03-beta` | **beta** | could not confirm |
 | Reporting tags | Analytics Reporting `2027-03-beta` | **beta** | as the Reporting beta (per-portal opt-in) |
