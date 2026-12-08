@@ -166,9 +166,9 @@ func (f *fakeHubSpot) teamsRoute(w http.ResponseWriter, r *http.Request, rest []
 }
 
 // writePaged writes {results, paging} with an index cursor.
-func writePaged(w http.ResponseWriter, r *http.Request, items []map[string]any, max int) {
-	limit := max
-	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 && l < max {
+func writePaged(w http.ResponseWriter, r *http.Request, items []map[string]any, maxLimit int) {
+	limit := maxLimit
+	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 && l < maxLimit {
 		limit = l
 	}
 	start := 0

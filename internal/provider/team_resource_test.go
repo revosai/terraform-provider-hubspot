@@ -243,6 +243,42 @@ func TestAccTeam_membersDrift(t *testing.T) {
 	})
 }
 
+// TestAccTeam_memberSetsAreIndependent: each member set is managed on its
+// own — with only primary_user_ids set, secondary members are left alone.
+func TestAccTeam_memberSetsAreIndependent(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	u1 := f.seedUser(fakeUser{Email: "u1@example.com"})
+	u2 := f.seedUser(fakeUser{Email: "u2@example.com"})
+	addr := "hubspot_team.test"
+	cfg := teamMembersConfig(srv.URL, hclIDs(u1), "")
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkTeamsDestroyed(f),
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check: func(s *terraform.State) error {
+					id := teamID(s, addr)
+					f.editUserOOB(u2, func(u *fakeUser) { u.SecondaryTeamIDs = []string{id} })
+					return nil
+				},
+			},
+			{
+				Config: cfg,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				// A primary change must not touch the unmanaged secondaries.
+				Config: teamMembersConfig(srv.URL, "[]", ""),
+				Check:  expectTeamMembers(f, addr, []string{}, []string{u2}),
+			},
+		},
+	})
+}
+
 // TestAccTeam_primaryMovesUser: making a user a primary member moves them off
 // their previous primary team (one primary team per user).
 func TestAccTeam_primaryMovesUser(t *testing.T) {

@@ -35,10 +35,11 @@ trail.
 | [`hubspot_dashboard`](./docs/resources/dashboard.md) | Reporting dashboards via the Analytics Reporting **beta** API — metadata, permissions, exact widget membership (`report_ids`), create-time cloning; widget layout and tags are read-only | **Archives** the dashboard (restorable) | `{dashboard_id}` |
 | [`hubspot_crm_record`](./docs/resources/crm_record.md) | **Escape hatch for seed data and fixtures:** one CRM record of any object type, upserted by a unique `id_property`; only the listed properties are managed (no drift from anything else); personal data can go in redacted `sensitive_properties` — but every value lands in state (see the [state-security guide](./docs/guides/state-security.md)) | **Archives** the record; `gdpr_delete_on_destroy` permanently deletes contacts | `{object_type}/{record_id}` or `{object_type}/{id_property}/{value}` |
 | [`hubspot_association`](./docs/resources/association.md) | **Fixture companion to `hubspot_crm_record`:** the association between two records, with labels given by **name** (resolved to the portal's type IDs, so one config works across portals; unknown names fail at plan time); authoritative for the record pair | **Removes** every association between the two records (records untouched) | `{from_object_type}/{from_id}/{to_object_type}/{to_id}` |
+| [`hubspot_team`](./docs/resources/team.md) | Teams: name, nesting under a parent team, and optionally exact primary/secondary membership (unset = membership left to HubSpot, SCIM or `hubspot_user`; manage each membership from one side only) | **Deletes** the team (members lose it; users untouched) | `{team_id}` |
 | [`hubspot_user`](./docs/resources/user.md) | HubSpot users: provisioning, names, role and team assignment — only configured attributes are managed, so SCIM- or UI-managed users can be adopted safely; roles and existing teams are looked up with data sources | **Removes** the user (confirmed by a read); Super Admins are refused with a `state rm` hint | `{user_id}` or the user's email |
 | [`hubspot_report`](./docs/resources/report.md) | Reports via the Analytics Reporting **beta** API — created by cloning a UI-built template report (no from-scratch create in the API), metadata and permissions; the report's query/visualization stays UI-managed | **Archives** the report (restorable) — also for imported reports; use a `removed` block to stop managing without archiving | `{report_id}` |
 
-All thirteen resources support the full lifecycle: create, in-place update,
+All fourteen resources support the full lifecycle: create, in-place update,
 replace on immutable-field changes (planned at plan time via `RequiresReplace`,
 with data-loss warnings in the docs), drift detection (out-of-band deletions
 are re-created, out-of-band edits are corrected), and `terraform import`.
@@ -93,7 +94,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 
 - **Shipped:** properties, property groups, pipelines, custom object schemas, association labels, lists, workflows (Automation v4 beta API); data sources for property, properties (list), owner, portal, pipeline, object schema, association labels, and workflow
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
-- **Phase 5 (shipped):** `hubspot_user` with `hubspot_team` / `hubspot_role` data sources, and the fixture escape hatch `hubspot_crm_record` + `hubspot_association`
+- **Phase 5 (shipped):** `hubspot_user` and the `hubspot_team` resource, with `hubspot_team` / `hubspot_role` data sources, and the fixture escape hatch `hubspot_crm_record` + `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
 - **Also planned for v0.8:** currencies — company currency, additional currencies with manual or automatic exchange rates, currency data sources
 
