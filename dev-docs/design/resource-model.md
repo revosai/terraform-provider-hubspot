@@ -51,7 +51,7 @@ resource "hubspot_crm_record" "house_account" {
 ```
 
 - Create via `batch/upsert` (single item) when `id_property` set — idempotent adoption; Read fetches only managed property keys (bounds drift by construction); Delete archives, optional `gdpr_delete_on_destroy` (contacts) for GDPR delete. Full spec in §2 → "Records".
-- Companion `hubspot_association` (record-to-record edge) for fixtures.
+- Companion `hubspot_association` (record-to-record edge) for fixtures. Spec in §2 → "Records" → `hubspot_association`.
 - Documented loudly: not for bulk data; PII lands in state.
 
 ## 2. Tier 1 resource specs (key semantics)
@@ -211,6 +211,28 @@ For seed/reference records and CI fixtures only (decision #4: no typed record re
 - Scopes: `crm.objects.{type}.read` + `.write` for the object type (`crm.objects.custom.*` for custom objects; tickets use the legacy `tickets` scope). Sensitive-data properties may need the `*.sensitive.*` scopes.
 - Documented loudly: not for bulk data; every managed value (and the record ID) lands in state.
 
+#### `hubspot_association`
+A record-to-record edge for fixtures (contact ↔ company, deal ↔ company, custom-object rows …), with its association labels. Backed by Associations v4 record endpoints (`/crm/v4/objects/…`; date-versioned twin `/crm/objects/2026-03/…`).
+
+**Wire facts (2026-03 spec + associations guide):**
+- Unlabeled: `PUT /crm/v4/objects/{from}/{fromId}/associations/default/{to}/{toId}` (no body) creates the default association type of the pair.
+- Labeled: `PUT /crm/v4/objects/{from}/{fromId}/associations/{to}/{toId}` with `[{associationCategory, associationTypeId}]` → 201. **Replaces** the pair's labels: "to replace the existing label, only include the new label … to append, include both".
+- Read: `GET /crm/v4/objects/{from}/{fromId}/associations/{to}?limit=500&after=…` → `results[{toObjectId, associationTypes[{category, typeId, label}]}]`; the unlabeled default has `label: null`. Pages with `paging.next.after`.
+- Remove specific labels: `POST /crm/v4/associations/{from}/{to}/batch/labels/archive {inputs:[{from:{id}, to:{id}, types:[{associationCategory, associationTypeId}]}]}` — removing the unlabeled default type removes every association of the pair.
+- Remove the edge: `DELETE /crm/v4/objects/{from}/{fromId}/associations/{to}/{toId}` → 204, all types between the two records.
+- Type IDs are **directional** (contact→company "Primary" = 1, company→contact "Primary" = 2), and `USER_DEFINED` IDs are portal-specific: CLAUDE.md gotcha.
+
+**Schema:**
+- `from_object_type`, `from_id`, `to_object_type`, `to_id` (req, RequiresReplace). One resource per directed record pair.
+- `labels` (opt set of strings): association label **names** in the from→to direction, e.g. `"Primary"` (HubSpot-defined) or `"Decision maker"` (custom). They are resolved to type IDs by name against `GET /crm/v4/associations/{from}/{to}/labels` — never hard-coded, so one config works across portals. Null or empty = the plain unlabeled association. Unknown or ambiguous names fail **at plan time** when the object types are known (decision #6), listing the labels that exist.
+- **Authoritative for the pair:** the labels on the edge are exactly `labels` (HubSpot's own PUT semantics are replace-all). Labels added in the UI show as drift and are removed on the next apply. Use one `hubspot_association` per record pair.
+- Computed: `id` (`{from}/{fromId}/{to}/{toId}`), `type_ids` (set of the resolved, directional type IDs — handy for debugging and for other APIs).
+- Create/Update: non-empty `labels` → labeled PUT with the full resolved set (replace); empty → the unlabeled PUT **only if the pair is not associated yet**, then remove any current labels via `batch/labels/archive` (never the default type). Confirmation needs **two consecutive clean reads ~1 s apart**; a label that comes back is archived again (≤ 3 times). Real-portal finding (2026-12-07): HubSpot restored an archived "Primary" right after the single read that confirmed its removal, nondeterministically (one of three runs), most likely racing with an unlabeled PUT on the existing pair. Labels HubSpot still does not apply fail the apply with the observed labels persisted.
+- Read: page the from-record's associations to `to_object_type` and find `to_id`; missing edge or a 404 from-record ⇒ remove from state.
+- Destroy: `DELETE` the pair (all association types between the two records — consistent with owning the pair), then a confirming read.
+- Import: `{from_object_type}/{from_id}/{to_object_type}/{to_id}`; `labels` becomes the current labels.
+- Scopes: `crm.objects.{type}.read` (+ `.write` to change) for **both** object types; label lookup needs the same.
+
 ## 3. Data sources (ship early — they unlock references to unmanaged config)
 
 `hubspot_property` / `hubspot_properties`, `hubspot_pipeline` (exposes `stages[]` with IDs — critical for referencing default-pipeline stages), `hubspot_object_schema`, `hubspot_owner` (by email), `hubspot_team`, `hubspot_role`, `hubspot_association_labels` (needed for HUBSPOT_DEFINED typeIds, e.g. primary company = 1), `hubspot_portal` (account-info: portal_id, time_zone). All name-based lookups need both "not found" and "multiple matches" diagnostics.
@@ -285,3 +307,4 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | report | archive (restorable) + confirming read; imported reports too — use a `removed` block to release without archiving |
 | user | deprovision (`DELETE`) + confirming read; Super Admins refused with a `terraform state rm` hint |
 | crm_record | archive (restorable) + confirming read; `gdpr_delete_on_destroy` permanently deletes contacts |
+| association (record edge) | remove every association type between the two records + confirming read; records untouched |

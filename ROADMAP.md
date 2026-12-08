@@ -173,7 +173,7 @@ UI-built template.
 | `hubspot_team` (resource) | 📋 planned — HubSpot's Teams API (`/settings/teams/2026-09`, GA) now creates, renames, nests and deletes teams; the data source stays for teams managed elsewhere |
 | `hubspot_crm_record` | ✅ shipped — deliberately generic escape hatch for seed/fixture records (upsert by unique property; manages only listed properties; redacted `sensitive_properties`; GDPR delete for contacts). Not a replacement for typed record resources — see the README FAQ |
 | "Sensitive data in state" guide | ✅ shipped — what lands in state, redaction, encrypted backends (incl. OpenTofu state encryption), erasure requests |
-| `hubspot_association` | Record-to-record edges for fixtures |
+| `hubspot_association` | ✅ shipped — record-to-record edges for fixtures; labels by name (portal-specific type IDs resolved at plan time), authoritative per record pair |
 
 ### Phase 6 — v1.0 hardening
 
