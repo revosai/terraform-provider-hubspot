@@ -35,11 +35,13 @@ trail.
 | [`hubspot_dashboard`](./docs/resources/dashboard.md) | Reporting dashboards via the Analytics Reporting **beta** API — metadata, permissions, exact widget membership (`report_ids`), create-time cloning; widget layout and tags are read-only | **Archives** the dashboard (restorable) | `{dashboard_id}` |
 | [`hubspot_crm_record`](./docs/resources/crm_record.md) | **Escape hatch for seed data and fixtures:** one CRM record of any object type, upserted by a unique `id_property`; only the listed properties are managed (no drift from anything else); personal data can go in redacted `sensitive_properties` — but every value lands in state (see the [state-security guide](./docs/guides/state-security.md)) | **Archives** the record; `gdpr_delete_on_destroy` permanently deletes contacts | `{object_type}/{record_id}` or `{object_type}/{id_property}/{value}` |
 | [`hubspot_association`](./docs/resources/association.md) | **Fixture companion to `hubspot_crm_record`:** the association between two records, with labels given by **name** (resolved to the portal's type IDs, so one config works across portals; unknown names fail at plan time); authoritative for the record pair | **Removes** every association between the two records (records untouched) | `{from_object_type}/{from_id}/{to_object_type}/{to_id}` |
+| [`hubspot_company_currency`](./docs/resources/company_currency.md) | The portal's company currency (deal totals, reports; other currencies' rates convert to it) — a singleton, adopted on create | **Nothing in HubSpot** — removed from state with a warning (a portal always has one) | `company_currency` |
+| [`hubspot_currency`](./docs/resources/currency.md) | An additional currency with a manual `conversion_rate` (compared numerically; a change adds a dated rate, history kept) or HubSpot-maintained `automatic_rates`, and its visibility; automatic-rate conflicts fail at plan time | **Hides** the currency (HubSpot cannot delete currencies); re-creating un-hides it | `{currency_code}` |
 | [`hubspot_team`](./docs/resources/team.md) | Teams: name, nesting under a parent team, and optionally exact primary/secondary membership (unset = membership left to HubSpot, SCIM or `hubspot_user`; manage each membership from one side only) | **Deletes** the team (members lose it; users untouched) | `{team_id}` |
 | [`hubspot_user`](./docs/resources/user.md) | HubSpot users: provisioning, names, role and team assignment — only configured attributes are managed, so SCIM- or UI-managed users can be adopted safely; roles and existing teams are looked up with data sources | **Removes** the user (confirmed by a read); Super Admins are refused with a `state rm` hint | `{user_id}` or the user's email |
 | [`hubspot_report`](./docs/resources/report.md) | Reports via the Analytics Reporting **beta** API — created by cloning a UI-built template report (no from-scratch create in the API), metadata and permissions; the report's query/visualization stays UI-managed | **Archives** the report (restorable) — also for imported reports; use a `removed` block to stop managing without archiving | `{report_id}` |
 
-All fourteen resources support the full lifecycle: create, in-place update,
+All sixteen resources support the full lifecycle: create, in-place update,
 replace on immutable-field changes (planned at plan time via `RequiresReplace`,
 with data-loss warnings in the docs), drift detection (out-of-band deletions
 are re-created, out-of-band edits are corrected), and `terraform import`.
@@ -58,6 +60,7 @@ are re-created, out-of-band edits are corrected), and `terraform import`.
 | [`hubspot_workflow`](./docs/data-sources/workflow.md) | A workflow by `flow_id` or exact `name` — exposes the complete flow definition JSON, e.g. for point-in-time backups |
 | [`hubspot_dashboard`](./docs/data-sources/dashboard.md) / [`hubspot_dashboards`](./docs/data-sources/dashboards.md) | A dashboard by `id` or exact `name`, or a filtered search — widgets, permissions, tags, plus `raw_json` snapshots for committing reporting configuration to git |
 | [`hubspot_team`](./docs/data-sources/team.md) / [`hubspot_role`](./docs/data-sources/role.md) | A team or role (permission set) by `id` or exact `name` — the IDs `hubspot_user` assigns; teams also list their members |
+| [`hubspot_currencies`](./docs/data-sources/currencies.md) / [`hubspot_currency_codes`](./docs/data-sources/currency_codes.md) | The company currency, whether automatic exchange rates are on, and every currency's current rate; or every currency code HubSpot supports |
 | [`hubspot_report`](./docs/data-sources/report.md) / [`hubspot_reports`](./docs/data-sources/reports.md) | A report by `id` or exact `name`, or a filtered search (e.g. every report on a dashboard) — with `raw_json` snapshots |
 
 ### Example
@@ -96,7 +99,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
 - **Phase 5 (shipped):** `hubspot_user` and the `hubspot_team` resource, with `hubspot_team` / `hubspot_role` data sources, and the fixture escape hatch `hubspot_crm_record` + `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
-- **Also planned for v0.8:** currencies — company currency, additional currencies with manual or automatic exchange rates, currency data sources
+- **Currencies (shipped):** `hubspot_company_currency`, `hubspot_currency` (manual or automatic exchange rates, visibility), `hubspot_currencies` / `hubspot_currency_codes` data sources
 
 Beta HubSpot APIs are in scope (documented as beta-backed, raw-JSON schemas
 while the API moves). Some admin features **cannot** be managed by any

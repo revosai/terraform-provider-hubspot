@@ -113,8 +113,10 @@ Read these before relying on `use_hs_cli`:
   login. Creating, updating and deleting are unverified for every resource.
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
   `hubspot_dashboard`, `hubspot_report`, `hubspot_user`,
-  `hubspot_crm_record`, `hubspot_association`, `hubspot_team` and the
-  `hubspot_owner`, `hubspot_team` and `hubspot_role` data sources have not been
+  `hubspot_crm_record`, `hubspot_association`, `hubspot_team`,
+  `hubspot_company_currency`, `hubspot_currency` and the `hubspot_owner`,
+  `hubspot_team`, `hubspot_role`, `hubspot_currencies` and
+  `hubspot_currency_codes` data sources have not been
   tried at all. The provider's real-portal test suite runs
   with a service key, so it does not cover this mode.
 
@@ -150,6 +152,8 @@ schema and record scopes **per object type**.
 | `hubspot_crm_record` | `crm.objects.{objectType}.read`, `crm.objects.{objectType}.write` for each object type you use it with (e.g. `crm.objects.contacts.*`, `crm.objects.companies.*`; `crm.objects.custom.*` for custom objects; the `tickets` scope for tickets). Properties HubSpot classifies as sensitive data also need the matching `*.sensitive.*` scopes. `gdpr_delete_on_destroy` uses `crm.objects.contacts.write` |
 | `data.hubspot_team` | `settings.users.teams.read` |
 | `hubspot_team` | `settings.users.teams.read`, `settings.users.teams.write` |
+| `hubspot_company_currency`, `hubspot_currency` | `settings.currencies.read`, `settings.currencies.write` |
+| `data.hubspot_currencies`, `data.hubspot_currency_codes` | `settings.currencies.read` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
 | `data.hubspot_owner` | `crm.objects.owners.read` |
 | `data.hubspot_portal` | none |
