@@ -181,6 +181,25 @@ Backed by the User Provisioning API (`/settings/v3/users`, stable; the date-vers
 - Import: `{userId}` or the user's email (anything containing `@` is looked up with `idProperty=EMAIL`). Import never sets `send_welcome_email` (it stays `false`).
 - Real-portal note: creating a user may send an invitation and can consume a seat. The real-portal test uses `send_welcome_email = false`, no role (so no paid seat), and a `tf_acc_test_` email the sweeper recognizes; it needs the owner's explicit go-ahead before it is ever run.
 
+#### `hubspot_team` (resource)
+Backed by the Teams API (`/settings/teams/2026-09`, GA since the 2026-09 release). Scopes `settings.users.teams.read` + `settings.users.teams.write`. The `hubspot_team` data source stays, for teams managed elsewhere.
+
+**Wire facts (2026-09 spec + guide):**
+- Create `POST /settings/teams/2026-09 {name (req), members (req, may be []), parentTeamId?}` → 201 `{id, name, parentTeamId}`; `members[] = {userId, type: DEFAULT|EXTRA}` (DEFAULT = primary member, EXTRA = secondary).
+- Read `GET …/{teamId}` → `{id, name, parentTeamId}`; list `GET …?limit&after`.
+- Update `PATCH …/{teamId} {name, parentTeamId}`; `parentTeamId: null` removes the parent.
+- Delete `DELETE …/{teamId}` → 204 ("removes the team and its associated data").
+- Members: `GET …/{teamId}/members?limit&after` → `{results[{userId, type}], paging}`; add `POST …/members {userId, type}` or `…/members/batch {inputs[]}`; remove `DELETE …/members/{userId}?type=DEFAULT|EXTRA` (default `DEFAULT`).
+- Membership is the same data as `hubspot_user.primary_team_id` / `secondary_team_ids` (a user has one primary team).
+
+**Schema:**
+- `name` (req, in place), `parent_team_id` (opt, in place; removing it sends `parentTeamId: null`), computed `id`.
+- `primary_user_ids`, `secondary_user_ids` (opt sets of numeric user IDs). **Null = unmanaged** (like `hubspot_dashboard.report_ids`): the team's membership is left to HubSpot, SCIM or `hubspot_user`. **Set = authoritative:** the team has exactly these primary and secondary members; others are removed. A user may not be in both sets (plan-time). Manage a given membership from **one side only** — either `hubspot_user` team attributes or `hubspot_team` member sets — or the two resources undo each other's changes; the docs say so on both resources.
+- Writes: diff against HubSpot's current members (not prior state): `DELETE` each unwanted `(user, type)`, then one `members/batch` add for the missing ones; then a confirming read, and a membership HubSpot did not apply fails the apply with the observed members persisted (decision #9). Adding a user as primary member of this team moves them off their previous primary team — HubSpot keeps one primary team per user (**unverified**, the fake models it).
+- Destroy: `DELETE` + confirming read until 404. Members lose the team (per the API); the users are untouched. Behaviour for a team that still has sub-teams is **unverified**; Terraform destroys a child `hubspot_team` before its parent anyway.
+- Import: `{teamId}`; member sets stay null (unmanaged) until configured.
+- Team IDs must agree with `/settings/v3/users/teams` (the data source, `hubspot_user`); the real-portal test reads the created team back through the data source to verify it.
+
 #### `hubspot_team`, `hubspot_role` (data sources)
 - Lookup by `id` xor exact `name`, with "not found" and "multiple matches" diagnostics (team and role names are not unique in HubSpot).
 - `hubspot_team` exposes `id`, `name`, `user_ids` (primary members) and `secondary_user_ids`; `hubspot_role` exposes `id`, `name`, `requires_billing_write`.
@@ -306,5 +325,6 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | dashboard | archive (restorable) + confirming read |
 | report | archive (restorable) + confirming read; imported reports too — use a `removed` block to release without archiving |
 | user | deprovision (`DELETE`) + confirming read; Super Admins refused with a `terraform state rm` hint |
+| team | delete (`DELETE`) + confirming read; members lose the team, users untouched |
 | crm_record | archive (restorable) + confirming read; `gdpr_delete_on_destroy` permanently deletes contacts |
 | association (record edge) | remove every association type between the two records + confirming read; records untouched |

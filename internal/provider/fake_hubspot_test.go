@@ -451,6 +451,12 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.crmObjectsRoute(w, r, parts[3:])
 		return
 	}
+	// settings/teams/2026-09[/...] — resource hubspot_team (see
+	// fake_teams_test.go).
+	if len(parts) >= 3 && parts[0] == "settings" && parts[1] == "teams" && parts[2] == "2026-09" {
+		f.teamsRoute(w, r, parts[3:])
+		return
+	}
 	// settings/v3/users[/{userId}|/roles|/teams] — resource hubspot_user,
 	// data sources hubspot_team / hubspot_role (see fake_users_test.go).
 	if len(parts) >= 3 && parts[0] == "settings" && parts[1] == "v3" && parts[2] == "users" {
