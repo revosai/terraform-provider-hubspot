@@ -50,7 +50,7 @@ resource "hubspot_crm_record" "house_account" {
 }
 ```
 
-- Create via `batch/upsert` (single item) when `id_property` set — idempotent adoption; Read fetches only managed property keys (bounds drift by construction); Delete archives, optional `purge_on_destroy` for GDPR delete.
+- Create via `batch/upsert` (single item) when `id_property` set — idempotent adoption; Read fetches only managed property keys (bounds drift by construction); Delete archives, optional `gdpr_delete_on_destroy` (contacts) for GDPR delete. Full spec in §2 → "Records".
 - Companion `hubspot_association` (record-to-record edge) for fixtures.
 - Documented loudly: not for bulk data; PII lands in state.
 
@@ -186,6 +186,31 @@ Backed by the User Provisioning API (`/settings/v3/users`, stable; the date-vers
 - `hubspot_team` exposes `id`, `name`, `user_ids` (primary members) and `secondary_user_ids`; `hubspot_role` exposes `id`, `name`, `requires_billing_write`.
 - Roles are permission sets created in the HubSpot UI; a portal without any returns an empty list, so a name lookup fails with "not found" (a missing scope is a 403, reported as such).
 
+### Records: `hubspot_crm_record` (the escape hatch)
+
+For seed/reference records and CI fixtures only (decision #4: no typed record resources). One generic resource for every object type, backed by the CRM objects v3 API (`/crm/v3/objects/{objectType}`; date-versioned twin `/crm/objects/2026-03/{objectType}` has the same shapes).
+
+**Wire facts (2026-03 spec + contacts guide):**
+- Create `POST /crm/v3/objects/{type} {properties}` → 201 `{id, properties, createdAt, updatedAt, archived}`. Not idempotent; contacts with a duplicate email answer 409.
+- Upsert `POST /crm/v3/objects/{type}/batch/upsert {inputs: [{idProperty, id: <value>, properties}]}` → 200 (or 207 with `errors[]`) `{status, results: [{id, new, properties}]}`. `idProperty` must be a property with unique values (`hasUniqueValue`), or `email` for contacts. Documented-idempotent, so the client may retry it.
+- Read `GET …/{id}?properties=a,b` — a requested property that exists but has no value comes back as `null`; an unknown property is left out. Archived records answer 404 unless `archived=true`.
+- Update `PATCH …/{id} {properties}`; an empty string clears a value.
+- Archive `DELETE …/{id}` → 204 (recycle bin, restorable in the UI). GDPR erasure (contacts only): `POST /crm/v3/objects/contacts/gdpr-delete {objectId}` → 204, permanent.
+- HubSpot normalizes some values (lowercased emails and domains, numbers, multi-select order). The provider therefore compares values with a small normalizer — exact, case-insensitive, numeric, and `;`-separated set equality — and keeps the configured spelling in state when HubSpot's value is equivalent.
+
+#### `hubspot_crm_record`
+- `object_type` (req, RequiresReplace): `contacts`, `companies`, `deals`, `tickets`, a custom object's `2-XXXX`/`p_name`, …
+- `properties` (opt map of strings) and `sensitive_properties` (opt map of strings, `Sensitive`): the **managed** properties. Both maps are merged for the API; the second exists so that personal data is redacted from plan output and CI logs (it is still stored in state — see the state-security guide). A key may not appear in both. At least one property is required.
+- **Only listed properties are managed.** Reads request only the managed keys, so edits to any other property never diff. Removing a key stops managing it and does **not** clear it in HubSpot; set it to `""` to clear it.
+- `id_property` (opt, RequiresReplace): the unique property used for upsert identity (`email` for contacts, or a custom unique-value property). Its value must be among the managed properties (plan-time check). With `id_property` set, create **upserts**: an existing record with that value is updated and adopted rather than duplicated. This is the one deliberate exception to "never auto-adopt" (decision #7) and it is called out in the docs, with an apply-time warning when the record already existed, because destroying the resource then archives a record Terraform did not create. Changing the identity value forces replacement (it would be a different record). Without `id_property`, create is a plain `POST`.
+- `gdpr_delete_on_destroy` (opt bool, default false): destroy permanently deletes the contact (GDPR) instead of archiving it. Contacts only (plan-time check).
+- Computed: `id` (record ID, = `hs_object_id`).
+- Read/Update/Create: confirming read by ID (strongly consistent — never search). After a write, a managed value HubSpot stored differently (not just normalized) fails the apply with HubSpot's value persisted, rather than an "inconsistent result" crash.
+- Destroy: archive (or GDPR delete) + confirming read polled until 404.
+- Import: `{objectType}/{recordId}`, or `{objectType}/{idProperty}/{value}` to look the record up by a unique property and set `id_property`. An import knows no managed keys yet, so the first plan writes the configured values once (an idempotent PATCH).
+- Scopes: `crm.objects.{type}.read` + `.write` for the object type (`crm.objects.custom.*` for custom objects; tickets use the legacy `tickets` scope). Sensitive-data properties may need the `*.sensitive.*` scopes.
+- Documented loudly: not for bulk data; every managed value (and the record ID) lands in state.
+
 ## 3. Data sources (ship early — they unlock references to unmanaged config)
 
 `hubspot_property` / `hubspot_properties`, `hubspot_pipeline` (exposes `stages[]` with IDs — critical for referencing default-pipeline stages), `hubspot_object_schema`, `hubspot_owner` (by email), `hubspot_team`, `hubspot_role`, `hubspot_association_labels` (needed for HUBSPOT_DEFINED typeIds, e.g. primary company = 1), `hubspot_portal` (account-info: portal_id, time_zone). All name-based lookups need both "not found" and "multiple matches" diagnostics.
@@ -259,4 +284,4 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | dashboard | archive (restorable) + confirming read |
 | report | archive (restorable) + confirming read; imported reports too — use a `removed` block to release without archiving |
 | user | deprovision (`DELETE`) + confirming read; Super Admins refused with a `terraform state rm` hint |
-| crm_record | archive; optional GDPR purge flag |
+| crm_record | archive (restorable) + confirming read; `gdpr_delete_on_destroy` permanently deletes contacts |
