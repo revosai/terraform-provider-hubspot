@@ -549,3 +549,28 @@ func TestAccCurrencies_noCompanyCurrencyRecord(t *testing.T) {
 		},
 	})
 }
+
+// TestAccCurrency_replace: changing currency_code replaces the resource —
+// the old currency is hidden (no delete API), the new one added.
+func TestAccCurrency_replace(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkCurrenciesHidden(f),
+		Steps: []resource.TestStep{
+			{Config: currencyConfig(srv.URL, "USD", `conversion_rate = "0.92"`)},
+			{
+				Config: currencyConfig(srv.URL, "GBP", `conversion_rate = "1.17"`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("hubspot_currency.test", plancheck.ResourceActionDestroyBeforeCreate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					expectCurrency(f, "USD", 0.92, false, 1),
+					expectCurrency(f, "GBP", 1.17, true, 1),
+				),
+			},
+		},
+	})
+}
