@@ -175,7 +175,7 @@ UI-built template.
 | "Sensitive data in state" guide | ✅ shipped — what lands in state, redaction, encrypted backends (incl. OpenTofu state encryption), erasure requests |
 | `hubspot_association` | ✅ shipped — record-to-record edges for fixtures; labels by name (portal-specific type IDs resolved at plan time), authoritative per record pair |
 
-### Currencies (v0.8)
+### Currencies (shipped)
 
 Multi-currency configuration as code via the Multicurrency settings API
 (`/settings/currencies/2026-09`, GA): the company currency, additional
@@ -185,18 +185,18 @@ visibility. Scopes: `settings.currencies.read` (read) and
 
 | Resource / data source | Notes | Status |
 |---|---|---|
-| `hubspot_company_currency` | Singleton: the currency used for deal totals and reports (`PUT /company-currency`). Destroy leaves the currency unchanged (there is no "unset") and says so | 📋 planned |
-| `hubspot_currency` | An additional account currency keyed by `currency_code`, with either a manual `conversion_rate` (to the company currency, up to 6 decimals) or automatic rates (`central-fx-rates/add-currency`), plus `visible`. **Destroy hides the currency**: HubSpot has no delete endpoint, and the provider says so rather than faking a delete | 📋 planned |
-| `data.hubspot_currency_codes` | HubSpot's supported currency codes and names | 📋 planned |
-| `data.hubspot_currencies` | The company currency and the current exchange rates (with IDs), incl. whether automatic rates are on | 📋 planned |
+| `hubspot_company_currency` | Singleton: the currency used for deal totals and reports (`PUT /company-currency`). Destroy leaves the currency unchanged (there is no "unset") and says so | ✅ shipped |
+| `hubspot_currency` | An additional account currency keyed by `currency_code`, with either a manual `conversion_rate` (to the company currency, up to 6 decimals) or automatic rates (`central-fx-rates/add-currency`), plus `visible`. **Destroy hides the currency**: HubSpot has no delete endpoint, and the provider says so rather than faking a delete | ✅ shipped |
+| `data.hubspot_currency_codes` | HubSpot's supported currency codes and names | ✅ shipped |
+| `data.hubspot_currencies` | The company currency and the current exchange rates (with IDs), incl. whether automatic rates are on | ✅ shipped |
 
-Constraints to handle: with *automatic exchange rate updates* turned on,
+Constraints handled: with *automatic exchange rate updates* turned on,
 manual rates for supported currencies are rejected (checked at plan time via
-`central-fx-rates/information`); changing a rate creates a new rate record
-(rate history), so the provider writes rates rather than editing history;
-the company currency's self-rate (e.g. EUR/EUR = 1.0) is read-only; at most
-1,000 rate creations per day; the number of currencies depends on the
-subscription.
+`central-fx-rates/information`); a rate change adds a new dated rate record,
+so the rate history is kept and never edited; the company currency's
+self-rate (e.g. EUR/EUR = 1.0) is read-only and cannot be a
+`hubspot_currency`; at most 1,000 rate creations per day (reported, not
+retried); the number of currencies depends on the subscription.
 
 ### Phase 6 — v1.0 hardening
 
@@ -223,7 +223,7 @@ commitments:
 | Lead scoring scores (fit/intent criteria groups, draft → publish) | Lead Scoring `/marketing/lead-scoring/2027-03-beta` | **beta** | could not confirm |
 | Reporting tags | Analytics Reporting `2027-03-beta` | **beta** | as the Reporting beta (per-portal opt-in) |
 | Forms (new editor) | Marketing Forms (date-based beta) | **beta** (2026-09 release); `/marketing/v3/forms` still works but is a legacy path | not stated |
-| Currencies/FX rates | Multicurrency `/settings/currencies/2026-09` | GA — **now planned** (see "Currencies (v0.8)") | not stated |
+| Currencies/FX rates | Multicurrency `/settings/currencies/2026-09` | GA — **shipped** (see "Currencies") | not stated |
 | Typed workflow action blocks | Workflows `action-types` catalogue (typed input-field definitions) | **beta** — a discoverable catalogue, not yet a stable per-action schema | not stated |
 
 ## Out of scope — HubSpot has no public API

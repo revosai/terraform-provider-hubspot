@@ -10,6 +10,10 @@ FEATURES:
 * **New Guide:** "Sensitive data in state" — which resources store personal data in state, what `sensitive_properties` does and does not protect, encrypted backends (including OpenTofu state encryption), and handling erasure requests
 * **New Resource:** `hubspot_team` — create, rename and delete teams and nest them under a parent team (`parent_team_id`), via HubSpot's Teams API. Membership is optional and each set is managed on its own: with `primary_user_ids` / `secondary_user_ids` unset, membership is left to HubSpot, SCIM or `hubspot_user`; when set, the team has exactly those members. Manage each membership from one side only (here or on `hubspot_user`). Destroy deletes the team; import by team ID
 * **New Data Source:** `hubspot_team` — look up a team by ID or exact name, with its primary and secondary member user IDs
+* **New Resource:** `hubspot_currency` — an additional account currency with either a manual `conversion_rate` (a decimal string compared numerically after HubSpot's 6-decimal rounding; a change adds a new dated rate, so the rate history is kept) or `automatic_rates = true` (HubSpot maintains the rate), plus `visible`. With automatic exchange rate updates on, a manual rate for a covered currency fails at plan time. HubSpot cannot delete currencies: destroy hides the currency, and creating it again shows it again; an existing visible currency must be imported (by currency code)
+* **New Resource:** `hubspot_company_currency` — the portal's company currency, a singleton: create adopts and sets it, changes are in place with a plan-time warning, destroy only removes it from state (with a warning); import as `company_currency`
+* **New Data Source:** `hubspot_currencies` — the company currency, whether automatic exchange rates are on, and every currency's current rate
+* **New Data Source:** `hubspot_currency_codes` — every currency code HubSpot supports, with its name
 * **New Data Source:** `hubspot_role` — look up a role (permission set) by ID or exact name, including whether it carries a paid seat (`requires_billing_write`)
 
 ## 0.4.0 (December 3, 2026)
