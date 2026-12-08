@@ -27,7 +27,7 @@ Target: Go, terraform-plugin-framework (protocol v6). Auth: HubSpot `pat-` token
 ### Tier 2 — defensible, second wave
 
 - `hubspot_user` (`settings/v3/users`): create/deprovision, `role_id`, `primary_team_id`, `secondary_team_ids`. Roles **cannot be created via API** → `hubspot_role` is a data source only. Teams *were* read-only when this was written; HubSpot has since shipped a Teams write API (`/settings/teams/2026-09`, GA), so there is now a `hubspot_team` resource next to the `hubspot_team` data source (spec in §2 → "People" → `hubspot_team` (resource)). Must tolerate SCIM-managed users. Spec in §2 → "People" (shipped in Phase 5; team changes are in-place, never a replace — see there).
-- `hubspot_form` (Forms v3, new-editor `formType: hubspot` only) and `hubspot_currency` / FX rates — full APIs, low effort.
+- `hubspot_form` (Forms v3, new-editor `formType: hubspot` only) and `hubspot_currency` / FX rates — full APIs, low effort. Currencies: spec in §2 → "Currencies" (v0.8).
 - Property validation rules — folded into `hubspot_property` as a `validation` block (dedicated `/crm/v3/property-validations/...` API; a differentiator, almost nobody knows it exists).
 - `hubspot_workflow` — **raw-JSON resource, planned Phase 4 (pre-1.0).** Automation v4 has full CRUD and PUT-full-replace + `revisionId` optimistic locking that fits Terraform; the API is **beta**, which is acceptable per the roadmap's API stability policy (beta APIs are in scope with guardrails). Ship as `flow_json` (jsonencode) with semantic-equality diffing and GET-then-PUT revisionId handling, documented as beta-backed; typed action blocks only if/when the API stabilizes. Workflow backup/rollback/promotion is the loudest admin pain (see use-case research).
 - `hubspot_owner` — data source only (read-only API; owner `id`, not `userId`, goes into `hubspot_owner_id` record properties).
@@ -253,6 +253,47 @@ A record-to-record edge for fixtures (contact ↔ company, deal ↔ company, cus
 - Import: `{from_object_type}/{from_id}/{to_object_type}/{to_id}`; `labels` becomes the current labels.
 - Scopes: `crm.objects.{type}.read` (+ `.write` to change) for **both** object types; label lookup needs the same.
 
+### Currencies: `hubspot_company_currency`, `hubspot_currency` (+ `hubspot_currencies` / `hubspot_currency_codes` data sources)
+
+Backed by the Multicurrency settings API (`/settings/currencies/2026-09`, GA; same shapes as `2026-03`). Scopes `settings.currencies.read` (reads) and `settings.currencies.write` (writes). How many currencies a portal may have depends on its subscription.
+
+**Wire facts (2026-09 spec + guide):**
+- `GET /company-currency` → `{id, createdAt}` — `id` **is the currency code**. `PUT /company-currency {currencyCode}` → 200 `CompanyCurrency`. There is no "unset": a portal always has a company currency.
+- `GET /codes` → `{results[{currencyCode, currencyName}]}` — the supported codes; no paging.
+- `ExchangeRate = {id, fromCurrencyCode, toCurrencyCode, conversionRate (number), effectiveAt, createdAt, updatedAt, visibleInUI}`. `toCurrencyCode` is the company currency; `conversionRate` converts *from* the currency *to* the company currency.
+- `POST /exchange-rates {fromCurrencyCode, conversionRate, effectiveAt?}` → 200 `ExchangeRate` — adds a currency, or adds a new (dated) rate for an existing one. `conversionRate > 0`, rounded to 6 decimals. **At most 1,000 rate creations per day** (single + batch).
+- `GET /exchange-rates/current` → `{results[ExchangeRate]}` (no paging) — the current rate of each currency. `GET /exchange-rates?fromCurrencyCode&toCurrencyCode&limit&after` — history. `GET /exchange-rates/{id}`.
+- `PATCH /exchange-rates/{id} {conversionRate}` → 200 `ExchangeRate` — changes that rate in place.
+- `POST /exchange-rates/update-visibility {fromCurrencyCode, toCurrencyCode, visibleInUI}` → 204. **There is no delete**: hiding is the only way to remove a currency.
+- With multiple currencies the company currency has a self-rate (`EUR→EUR = 1.0`) that the API cannot modify.
+- Automatic exchange rates (a portal setting, UI-only): `GET /central-fx-rates/information` → `{centralExchangeRatesEnabled}`; `GET /central-fx-rates/unsupported-currencies` → codes automatic updates do not cover; `POST /central-fx-rates/add-currency {currencyCode}` → 200 `ExchangeRate` adds a currency whose rate HubSpot maintains. While the setting is on, manual rate writes for a supported currency are rejected; changing the company currency to an unsupported one turns the setting off.
+- **Unverified (real-portal tests decide):** whether `/exchange-rates/current` lists hidden currencies; what an existing hidden currency does on `POST /exchange-rates` (assumed: a new rate, still hidden); what changing the company currency does to existing rates.
+
+#### `hubspot_company_currency` (singleton)
+- `currency_code` (req, 3 upper-case letters), updated in place with `PUT`. Computed `id` = `company_currency` (constant).
+- Create **adopts the singleton**: it always exists, so create is the same `PUT` (the one place "never auto-adopt" does not apply — there is nothing else to adopt). A config change carries a plan **warning**: deal totals and reports are in the company currency, other currencies' rates are relative to it, and with automatic rates on an unsupported currency turns them off.
+- Read: `GET`; `id` is the code. Never removed from state.
+- Destroy: removes it from state with a **warning** and changes nothing in HubSpot (there is no unset; decision #5 — the warning says so rather than faking a delete).
+- Import: `company_currency` (any ID is accepted and normalized).
+
+#### `hubspot_currency`
+- `currency_code` (req, RequiresReplace): one of `GET /codes`. Must not be the company currency (checked at create: its self-rate is fixed).
+- `conversion_rate` (opt+computed string): how many units of the company currency one unit of this currency is worth, e.g. `"1.08"`. A string so that `0.1` never turns into float noise; validated as a positive decimal; **compared numerically after rounding to 6 decimals** (HubSpot rounds) — the configured spelling stays in state when HubSpot's value is equivalent.
+- `automatic_rates` (opt bool, default `false`): HubSpot maintains the rate (automatic exchange rate updates). Exactly one of `conversion_rate` or `automatic_rates = true` (plan-time). Toggling it is in-place: it only decides whether Terraform manages the rate; there is no per-currency switch in the API.
+- `visible` (opt+computed bool, default `true`): shown in HubSpot's currency settings; `false` hides the currency (in place, `update-visibility`).
+- Computed: `id` (= `currency_code`), `exchange_rate_id`, `effective_at`, `to_currency_code` (the company currency the rate converts to).
+- Plan-time checks (`ModifyPlan`, on create or when the rate/flag changes, provider configured): a manual `conversion_rate` for a currency that automatic updates own is rejected (`information` + `unsupported-currencies`); `automatic_rates = true` is rejected when the setting is off or the currency is unsupported.
+- Create: read the current rates; a **visible** currency with that code already exists ⇒ error suggesting import (decision #7). Otherwise `POST /exchange-rates` (or `add-currency` with `automatic_rates`); if the result is hidden — re-adding a currency that a destroy hid — `update-visibility true`. Then a confirming read.
+- Rate change: `PATCH /exchange-rates/{current id}` — in place, no new history row, does not count against the 1,000/day creation limit. (A dated new rate is the alternative; it would grow history on every apply and spend the daily quota, and Terraform has no notion of "effective from". Revisit if the real portal shows reports ignoring a patched rate.)
+- Read: `GET /exchange-rates/current`, matched by `fromCurrencyCode` (self-rate skipped). If the currency is not listed (hidden currencies may be absent), fall back to `GET /exchange-rates/{exchange_rate_id}`; 404 ⇒ remove from state. Mismatches after a write fail the apply with HubSpot's values persisted (decision #9).
+- Destroy: **hide** (`update-visibility false`, `toCurrencyCode` from the rate) + confirming read until hidden. Documented in the destroy-semantics guide; records keep their currency values.
+- Import: the currency code; `automatic_rates` stays `false`, `conversion_rate` becomes HubSpot's rate.
+- A 429 with `policyName: DAILY` (the creation limit) is not retried (client rule) and is reported as such.
+
+#### `hubspot_currencies`, `hubspot_currency_codes` (data sources)
+- `hubspot_currency_codes`: `codes` list of `{code, name}` from `GET /codes`.
+- `hubspot_currencies`: `company_currency`, `central_exchange_rates_enabled`, and `currencies` (list sorted by code, self-rate excluded) of `{currency_code, to_currency_code, conversion_rate, exchange_rate_id, effective_at, visible}` from `GET /exchange-rates/current`.
+
 ## 3. Data sources (ship early — they unlock references to unmanaged config)
 
 `hubspot_property` / `hubspot_properties`, `hubspot_pipeline` (exposes `stages[]` with IDs — critical for referencing default-pipeline stages), `hubspot_object_schema`, `hubspot_owner` (by email), `hubspot_team`, `hubspot_role`, `hubspot_association_labels` (needed for HUBSPOT_DEFINED typeIds, e.g. primary company = 1), `hubspot_portal` (account-info: portal_id, time_zone). All name-based lookups need both "not found" and "multiple matches" diagnostics.
@@ -329,3 +370,5 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | team | delete (`DELETE`) + confirming read; members lose the team, users untouched |
 | crm_record | archive (restorable) + confirming read; `gdpr_delete_on_destroy` permanently deletes contacts |
 | association (record edge) | remove every association type between the two records + confirming read; records untouched |
+| currency | **hide** (`visibleInUI=false`, no delete API) + confirming read; re-adding un-hides it |
+| company currency | removed from state only (a portal always has one) — warning |

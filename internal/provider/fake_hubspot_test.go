@@ -240,6 +240,7 @@ type fakeHubSpot struct {
 	usersState      *fakeUsers           // lazily created; see fake_users_test.go
 	crmRecords      *fakeRecords         // lazily created; see fake_crm_records_test.go
 	associations    *fakeAssociations    // lazily created; see fake_associations_test.go
+	currencies      *fakeCurrencies      // lazily created; see fake_currencies_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -449,6 +450,12 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// fake_crm_records_test.go).
 	if len(parts) >= 3 && parts[0] == "crm" && parts[1] == "v3" && parts[2] == "objects" {
 		f.crmObjectsRoute(w, r, parts[3:])
+		return
+	}
+	// settings/currencies/2026-09/... — currencies resources and data sources
+	// (see fake_currencies_test.go).
+	if len(parts) >= 3 && parts[0] == "settings" && parts[1] == "currencies" && parts[2] == "2026-09" {
+		f.currenciesRoute(w, r, parts[3:])
 		return
 	}
 	// settings/teams/2026-09[/...] — resource hubspot_team (see
