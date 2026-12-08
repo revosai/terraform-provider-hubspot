@@ -307,6 +307,10 @@ func (s *fakeUsers) teamMembersRoute(w http.ResponseWriter, r *http.Request, tea
 		writeJSON(w, http.StatusOK, map[string]any{"status": "COMPLETE", "results": inputs})
 	case len(rest) == 1 && r.Method == http.MethodDelete:
 		s.teamReqs = append(s.teamReqs, fakeTeamRequest{Method: http.MethodDelete, Path: r.URL.Path + "?" + r.URL.RawQuery})
+		if s.teamMemberDeleteNoop {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		u := s.users[rest[0]]
 		typ := r.URL.Query().Get("type")
 		if typ == "" {

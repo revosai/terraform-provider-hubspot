@@ -402,6 +402,45 @@ func TestAccUser_pendingUserRename(t *testing.T) {
 	})
 }
 
+// TestAccUser_secondaryTeamRemovalUsesTeamsAPI: HubSpot's user PUT never
+// removes a secondary team (real portal, 2026-12-08), so removals must go
+// through the Teams API member DELETE with type=EXTRA.
+func TestAccUser_secondaryTeamRemovalUsesTeamsAPI(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	seedUserDirectory(f)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             checkUsersDestroyed(f),
+		Steps: []resource.TestStep{
+			{Config: userConfig(srv.URL, "  email = \"teams@example.com\"\n  secondary_team_ids = [\"11\", \"12\"]")},
+			{
+				Config: userConfig(srv.URL, "  email = \"teams@example.com\"\n  secondary_team_ids = [\"11\"]"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					expectFakeUser(f, func(u *fakeUser) error {
+						if !reflect.DeepEqual(u.SecondaryTeamIDs, []string{"11"}) {
+							return fmt.Errorf("secondary teams = %v, want [11]", u.SecondaryTeamIDs)
+						}
+						return nil
+					}),
+					func(s *terraform.State) error {
+						want := "/settings/teams/2026-09/12/members/" + s.RootModule().Resources[userAddr].Primary.ID + "?type=EXTRA"
+						for _, r := range f.teamRequests() {
+							if r.Method == http.MethodDelete && r.Path == want {
+								return nil
+							}
+						}
+						return fmt.Errorf("no Teams API removal %s among %+v", want, f.teamRequests())
+					},
+				),
+			},
+		},
+	})
+}
+
 // TestAccUser_emailForcesReplacement: email is immutable in HubSpot.
 func TestAccUser_emailForcesReplacement(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
@@ -517,9 +556,10 @@ func TestAccUser_superAdminDestroyRefused(t *testing.T) {
 	})
 }
 
-// TestAccUser_teamRemovalNotApplied: if HubSpot does not drop a secondary
-// team, the apply fails with an actionable error instead of an
-// "inconsistent result" crash, and state records what HubSpot holds.
+// TestAccUser_teamRemovalNotApplied: if HubSpot still does not drop a
+// secondary team (here: the Teams API removal silently does nothing), the
+// apply fails with an actionable error instead of an "inconsistent result"
+// crash, and state records what HubSpot holds.
 func TestAccUser_teamRemovalNotApplied(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	seedUserDirectory(f)
@@ -534,7 +574,7 @@ func TestAccUser_teamRemovalNotApplied(t *testing.T) {
   secondary_team_ids = ["11", "12"]`),
 			},
 			{
-				PreConfig: func() { f.setUserPutKeepsTeams(true) },
+				PreConfig: func() { f.setTeamMemberDeleteNoop(true) },
 				Config: userConfig(srv.URL, `
   email              = "sticky@example.com"
   secondary_team_ids = ["11"]`),
@@ -549,7 +589,7 @@ func TestAccUser_teamRemovalNotApplied(t *testing.T) {
 				ExpectNonEmptyPlan: true,
 			},
 			{
-				PreConfig: func() { f.setUserPutKeepsTeams(false) },
+				PreConfig: func() { f.setTeamMemberDeleteNoop(false) },
 				Config: userConfig(srv.URL, `
   email              = "sticky@example.com"
   secondary_team_ids = ["11"]`),

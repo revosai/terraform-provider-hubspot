@@ -26,9 +26,14 @@ package provider_test
 //     correlationId 01a2528a-…). Seeded users are active unless Pending is set;
 //     activateUser simulates accepting the invitation,
 //   - teams report their members (userIds = primary, secondaryUserIds).
-// Unverified on a real portal, and therefore knobs rather than defaults:
-// HubSpot ignoring a team removal on PUT (userPutKeepsTeams) and a removed
-// user staying readable for a while (userDeleteLag).
+//   - a PUT with fewer secondaryTeamIds does NOT remove the missing teams;
+//     only additions take effect (verified on a real portal 2026-12-08, run
+//     48040861795: wanted [413], HubSpot kept [412 413]). Removal goes
+//     through the Teams API (DELETE /settings/teams/2026-09/{team}/members/
+//     {user}?type=EXTRA, fake_teams_test.go). setUserPutKeepsTeams(false)
+//     restores replace semantics for tests that need it.
+// A knob rather than a default: a removed user staying readable for a while
+// (userDeleteLag; a real portal answered 404 at once, 2026-12-07).
 
 import (
 	"encoding/json"
@@ -85,8 +90,12 @@ type fakeUsers struct {
 	teamCounter int
 	teamReqs    []fakeTeamRequest
 
-	// putKeepsTeams makes PUT ignore removals from secondaryTeamIds.
+	// putKeepsTeams makes PUT ignore removals from secondaryTeamIds — the
+	// real API's behaviour, on by default.
 	putKeepsTeams bool
+	// teamMemberDeleteNoop makes the Teams API's member DELETE answer 204
+	// without removing anything (to test the "did not apply" path).
+	teamMemberDeleteNoop bool
 	// deleteLag is how many GETs a removed user is still served for.
 	deleteLag int
 	removed   map[string]*fakeUser // id -> removed user still served
@@ -100,6 +109,8 @@ func (f *fakeHubSpot) userStore() *fakeUsers {
 			removed: map[string]*fakeUser{},
 			lagLeft: map[string]int{},
 			counter: 7000000,
+			// The real PUT never removes secondary teams (2026-12-08).
+			putKeepsTeams: true,
 		}
 	}
 	return f.usersState
@@ -186,7 +197,15 @@ func (f *fakeHubSpot) deleteUserOOB(id string) {
 	delete(f.userStore().users, id)
 }
 
-// setUserPutKeepsTeams makes PUT silently ignore secondary-team removals.
+// setTeamMemberDeleteNoop makes Teams API member removals silently do nothing.
+func (f *fakeHubSpot) setTeamMemberDeleteNoop(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.userStore().teamMemberDeleteNoop = on
+}
+
+// setUserPutKeepsTeams makes PUT silently ignore secondary-team removals
+// (the default, as on a real portal); false restores replace semantics.
 func (f *fakeHubSpot) setUserPutKeepsTeams(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
