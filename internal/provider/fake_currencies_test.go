@@ -25,11 +25,12 @@ package provider_test
 // 2026-09, /2026-03, /settings/v3/currencies) is routed, but GET
 // /company-currency answers an HTML 404 while account-info reports the
 // company currency — modeled by companyRecordMissing, which a PUT clears
-// (assumed). Adding a rate is assumed not to clear it.
+// (verified: a PUT of the current value created the record). Adding a rate
+// is assumed not to clear it.
 //
-// Unverified on a real portal and therefore knobs, not facts: whether
-// /current lists hidden currencies (currentOmitsHidden; default: listed with
-// visibleInUI=false), and that POSTing a rate for a hidden currency keeps it
+// Also verified: /current lists hidden currencies with visibleInUI=false
+// (the default here; currentOmitsHidden keeps the provider's fallback
+// tested). Unverified: that POSTing a rate for a hidden currency keeps it
 // hidden (modeled so).
 
 import (
