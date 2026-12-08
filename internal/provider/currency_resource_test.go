@@ -110,9 +110,15 @@ func TestAccCurrency_lifecycle(t *testing.T) {
 				),
 			},
 			{
-				// Numerically equal: no diff.
-				Config:   currencyConfig(srv.URL, "USD", `conversion_rate = "0.9250000"`),
-				PlanOnly: true,
+				// Numerically equal: only the spelling in state changes, no
+				// API write.
+				Config: currencyConfig(srv.URL, "USD", `conversion_rate = "0.9250000"`),
+				Check: func(*terraform.State) error {
+					if n := countCurrencyRequests(f, http.MethodPatch, ""); n != 1 {
+						return fmt.Errorf("PATCH requests = %d, want still 1", n)
+					}
+					return nil
+				},
 			},
 			{
 				Config: currencyConfig(srv.URL, "USD", "conversion_rate = \"0.925\"\nvisible = false"),

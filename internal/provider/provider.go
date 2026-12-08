@@ -251,6 +251,8 @@ func (p *HubSpotProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewCRMRecordResource,
 		NewAssociationResource,
 		NewTeamResource,
+		NewCompanyCurrencyResource,
+		NewCurrencyResource,
 	}
 }
 
@@ -270,6 +272,8 @@ func (p *HubSpotProvider) DataSources(_ context.Context) []func() datasource.Dat
 		NewReportsDataSource,
 		NewTeamDataSource,
 		NewRoleDataSource,
+		NewCurrenciesDataSource,
+		NewCurrencyCodesDataSource,
 	}
 }
 
