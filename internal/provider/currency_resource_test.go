@@ -60,6 +60,20 @@ func checkCurrenciesHidden(f *fakeHubSpot) resource.TestCheckFunc {
 	}
 }
 
+// expectRateWrites asserts how many rates were created (POST
+// /exchange-rates) and patched so far: rate changes must add a dated rate,
+// never edit an existing one.
+func expectRateWrites(f *fakeHubSpot, posts, patches int) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		p := countCurrencyRequests(f, http.MethodPost, "/2026-09/exchange-rates")
+		q := countCurrencyRequests(f, http.MethodPatch, "")
+		if p != posts || q != patches {
+			return fmt.Errorf("rate writes: %d POST / %d PATCH, want %d / %d", p, q, posts, patches)
+		}
+		return nil
+	}
+}
+
 func countCurrencyRequests(f *fakeHubSpot, method, suffix string) int {
 	n := 0
 	for _, r := range f.currencyRequests() {
@@ -70,9 +84,9 @@ func countCurrencyRequests(f *fakeHubSpot, method, suffix string) int {
 	return n
 }
 
-// TestAccCurrency_lifecycle: add USD → empty re-plan → rate change is a PATCH
-// of the current rate (no new history row) → an equivalent spelling is no
-// diff → hide in place → import → destroy hides it.
+// TestAccCurrency_lifecycle: add USD → empty re-plan → a rate change adds a
+// new rate (history is kept, nothing is edited) → an equivalent spelling
+// writes nothing → hide in place → import → destroy hides it.
 func TestAccCurrency_lifecycle(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	addr := "hubspot_currency.test"
@@ -100,32 +114,22 @@ func TestAccCurrency_lifecycle(t *testing.T) {
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 				},
 				Check: resource.ComposeTestCheckFunc(
-					expectCurrency(f, "USD", 0.925, true, 1),
-					func(*terraform.State) error {
-						if n := countCurrencyRequests(f, http.MethodPatch, ""); n != 1 {
-							return fmt.Errorf("PATCH requests = %d, want 1", n)
-						}
-						return nil
-					},
+					expectCurrency(f, "USD", 0.925, true, 2),
+					expectRateWrites(f, 2, 0),
 				),
 			},
 			{
 				// Numerically equal: only the spelling in state changes, no
 				// API write.
 				Config: currencyConfig(srv.URL, "USD", `conversion_rate = "0.9250000"`),
-				Check: func(*terraform.State) error {
-					if n := countCurrencyRequests(f, http.MethodPatch, ""); n != 1 {
-						return fmt.Errorf("PATCH requests = %d, want still 1", n)
-					}
-					return nil
-				},
+				Check: expectRateWrites(f, 2, 0),
 			},
 			{
 				Config: currencyConfig(srv.URL, "USD", "conversion_rate = \"0.925\"\nvisible = false"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 				},
-				Check: expectCurrency(f, "USD", 0.925, false, 1),
+				Check: expectCurrency(f, "USD", 0.925, false, 2),
 			},
 			{
 				ResourceName:      addr,
@@ -201,7 +205,7 @@ func TestAccCurrency_hiddenNotInCurrent(t *testing.T) {
 			{Config: cfg, PlanOnly: true},
 			{
 				Config: currencyConfig(srv.URL, "SEK", "conversion_rate = \"0.09\"\nvisible = false"),
-				Check:  expectCurrency(f, "SEK", 0.09, false, 1),
+				Check:  expectCurrency(f, "SEK", 0.09, false, 2),
 			},
 		},
 	})
@@ -226,7 +230,7 @@ func TestAccCurrency_drift(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 				},
-				Check: expectCurrency(f, "CHF", 1.05, true, 1),
+				Check: expectCurrency(f, "CHF", 1.05, true, 2),
 			},
 		},
 	})
