@@ -30,8 +30,7 @@ package provider_test
 //     only additions take effect (verified on a real portal 2026-12-08, run
 //     48040861795: wanted [413], HubSpot kept [412 413]). Removal goes
 //     through the Teams API (DELETE /settings/teams/2026-09/{team}/members/
-//     {user}?type=EXTRA, fake_teams_test.go). setUserPutKeepsTeams(false)
-//     restores replace semantics for tests that need it.
+//     {user}?type=EXTRA, fake_teams_test.go).
 // A knob rather than a default: a removed user staying readable for a while
 // (userDeleteLag; a real portal answered 404 at once, 2026-12-07).
 
@@ -202,14 +201,6 @@ func (f *fakeHubSpot) setTeamMemberDeleteNoop(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.userStore().teamMemberDeleteNoop = on
-}
-
-// setUserPutKeepsTeams makes PUT silently ignore secondary-team removals
-// (the default, as on a real portal); false restores replace semantics.
-func (f *fakeHubSpot) setUserPutKeepsTeams(on bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.userStore().putKeepsTeams = on
 }
 
 // setUserDeleteLag keeps a removed user readable for n more GETs.

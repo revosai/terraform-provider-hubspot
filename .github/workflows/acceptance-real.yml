@@ -94,4 +94,5 @@ jobs:
             echo "::notice::HUBSPOT_ACCESS_TOKEN secret not configured, skipping sweep"
             exit 0
           fi
-          go test ./internal/provider/ -sweep=all -timeout 10m
+          # -v so the log shows what each sweeper found and removed.
+          go test ./internal/provider/ -v -sweep=all -timeout 10m

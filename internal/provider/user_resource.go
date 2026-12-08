@@ -192,7 +192,9 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 				Computed:    true,
 				ElementType: types.StringType,
 				MarkdownDescription: "IDs of the user's additional teams. Unmanaged when not set; when set, the user " +
-					"belongs to exactly these secondary teams (an empty set removes them all).",
+					"belongs to exactly these secondary teams (an empty set removes them all). HubSpot's user update " +
+					"cannot remove a team, so removals go through the Teams API and need the " +
+					"`settings.users.teams.write` scope.",
 				Validators: []validator.Set{
 					setvalidator.ValueStringsAre(numericString("team ID")),
 				},
@@ -421,9 +423,17 @@ func knownString(v types.String) (string, bool) {
 	return v.ValueString(), true
 }
 
+// knownSet returns a set's strings; ok is false when the set is null,
+// unknown, or holds any unknown element (e.g. an ID of a resource created in
+// the same apply, at plan time).
 func knownSet(ctx context.Context, v types.Set, diags *diag.Diagnostics) ([]string, bool) {
 	if v.IsNull() || v.IsUnknown() {
 		return nil, false
+	}
+	for _, e := range v.Elements() {
+		if e.IsUnknown() {
+			return nil, false
+		}
 	}
 	out, d := setStrings(ctx, v)
 	diags.Append(d...)
@@ -596,6 +606,24 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		}
 		resp.Diagnostics.AddError("Unable to update HubSpot user", userErrorDetail("update user "+id, err))
 		return
+	}
+
+	// HubSpot's user PUT never removes a secondary team (real portal,
+	// 2026-12-08): drop each one through the Teams API instead.
+	if !cfg.SecondaryTeamIDs.IsNull() {
+		_, removed := setDiff(body.SecondaryTeamIDs, current.SecondaryTeamIDs)
+		for _, team := range removed {
+			q := url.Values{}
+			q.Set("type", teamMemberSecondary)
+			p := teamPath(team) + "/members/" + url.PathEscape(id)
+			if err := r.client.Delete(ctx, p, q); err != nil && !client.IsNotFound(err) {
+				resp.Diagnostics.AddError("Unable to remove HubSpot user from team",
+					teamErrorDetail(fmt.Sprintf("remove user %s from secondary team %s", id, team), err)+
+						"\n\nHubSpot's user update cannot remove a secondary team, so the provider removes it through the "+
+						"Teams API, which needs the settings.users.teams.write scope.")
+				return
+			}
+		}
 	}
 
 	got, err := r.getUser(ctx, id)

@@ -76,7 +76,7 @@ resource "hubspot_user" "contractor" {
 - `last_name` (String) The user's last name. Unmanaged when not set; see `first_name`.
 - `primary_team_id` (String) ID of the user's primary team, e.g. `data.hubspot_team.example.id`. Unmanaged when not set. Must not also be listed in `secondary_team_ids`.
 - `role_id` (String) ID of the user's role (permission set), e.g. `data.hubspot_role.example.id`. Unmanaged when not set; removing it from the configuration does not unassign the role.
-- `secondary_team_ids` (Set of String) IDs of the user's additional teams. Unmanaged when not set; when set, the user belongs to exactly these secondary teams (an empty set removes them all).
+- `secondary_team_ids` (Set of String) IDs of the user's additional teams. Unmanaged when not set; when set, the user belongs to exactly these secondary teams (an empty set removes them all). HubSpot's user update cannot remove a team, so removals go through the Teams API and need the `settings.users.teams.write` scope.
 - `send_welcome_email` (Boolean) Whether HubSpot emails the new user an invitation. Defaults to `false`. Only used when the user is created: later changes are ignored (no update, no replacement), and an imported user keeps the default.
 
 ### Read-Only

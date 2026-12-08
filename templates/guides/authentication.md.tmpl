@@ -144,7 +144,7 @@ schema and record scopes **per object type**.
 | `hubspot_list`, `hubspot_list_membership` | `crm.lists.read`, `crm.lists.write` |
 | `hubspot_dashboard`, `hubspot_report` and their data sources | `reporting.full.read` + `reporting.full.write` (or `reporting.full.admin`); the portal must be enrolled in the Analytics Reporting API beta |
 | `hubspot_workflow` / `data.hubspot_workflow` | `automation` |
-| `hubspot_user` | `settings.users.read`, `settings.users.write` (+ `billing-write` to assign or remove a role with a paid seat, i.e. `requires_billing_write = true`) |
+| `hubspot_user` | `settings.users.read`, `settings.users.write` (+ `settings.users.teams.write` to remove a user from a secondary team — HubSpot's user update cannot, so the provider uses the Teams API; + `billing-write` to assign or remove a role with a paid seat, i.e. `requires_billing_write = true`) |
 | `data.hubspot_role` | `settings.users.read` |
 | `hubspot_association` | `crm.objects.{objectType}.read` + `.write` for **both** object types of the pair (e.g. `crm.objects.contacts.*` and `crm.objects.companies.*`) |
 | `hubspot_crm_record` | `crm.objects.{objectType}.read`, `crm.objects.{objectType}.write` for each object type you use it with (e.g. `crm.objects.contacts.*`, `crm.objects.companies.*`; `crm.objects.custom.*` for custom objects; the `tickets` scope for tickets). Properties HubSpot classifies as sensitive data also need the matching `*.sensitive.*` scopes. `gdpr_delete_on_destroy` uses `crm.objects.contacts.write` |
