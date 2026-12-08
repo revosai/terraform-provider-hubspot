@@ -151,8 +151,10 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"attribute from the configuration stops managing it; it does **not** clear it in HubSpot. This makes " +
 			"it safe to adopt users whose lifecycle is partly managed elsewhere.\n\n" +
 			"Roles (permission sets) cannot be created through HubSpot's API: create them in the HubSpot UI and look " +
-			"them up with the `hubspot_role` data source. Look up existing teams with the `hubspot_team` data source " +
-			"(HubSpot's Teams API can also create teams; a `hubspot_team` resource is planned).\n\n" +
+			"them up with the `hubspot_role` data source. Teams can be managed with the `hubspot_team` resource or " +
+			"looked up with the `hubspot_team` data source. Manage each team membership from **one side only** — " +
+			"here (`primary_team_id` / `secondary_team_ids`) or with `hubspot_team`'s `primary_user_ids` / " +
+			"`secondary_user_ids` — otherwise the two resources keep undoing each other's changes.\n\n" +
 			"Creating a user can send an invitation (see `send_welcome_email`) and, with a role that has a paid " +
 			"seat, assign that seat. Creating a user whose email already exists in the account fails: import the " +
 			"existing user instead.\n\n" +

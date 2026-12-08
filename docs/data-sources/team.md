@@ -3,12 +3,12 @@
 page_title: "hubspot_team Data Source - hubspot"
 subcategory: ""
 description: |-
-  Looks up a HubSpot team by ID or exact name (/settings/v3/users/teams), e.g. a team created in the HubSpot UI or by SCIM, to assign it to users with hubspot_user. (HubSpot's newer Teams API can also create and change teams; a hubspot_team resource is planned.) Requires the settings.users.teams.read scope.
+  Looks up a HubSpot team by ID or exact name (/settings/v3/users/teams), e.g. a team created in the HubSpot UI or by SCIM, to assign it to users with hubspot_user. To create and manage teams, use the hubspot_team resource. Requires the settings.users.teams.read scope.
 ---
 
 # hubspot_team (Data Source)
 
-Looks up a HubSpot team by ID or exact name (`/settings/v3/users/teams`), e.g. a team created in the HubSpot UI or by SCIM, to assign it to users with `hubspot_user`. (HubSpot's newer Teams API can also create and change teams; a `hubspot_team` resource is planned.) Requires the `settings.users.teams.read` scope.
+Looks up a HubSpot team by ID or exact name (`/settings/v3/users/teams`), e.g. a team created in the HubSpot UI or by SCIM, to assign it to users with `hubspot_user`. To create and manage teams, use the `hubspot_team` resource. Requires the `settings.users.teams.read` scope.
 
 ## Example Usage
 

@@ -113,8 +113,9 @@ Read these before relying on `use_hs_cli`:
   login. Creating, updating and deleting are unverified for every resource.
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
   `hubspot_dashboard`, `hubspot_report`, `hubspot_user`,
-  `hubspot_crm_record`, `hubspot_association` and the `hubspot_owner`,
-  `hubspot_team` and `hubspot_role` data sources have not been tried at all. The provider's real-portal test suite runs
+  `hubspot_crm_record`, `hubspot_association`, `hubspot_team` and the
+  `hubspot_owner`, `hubspot_team` and `hubspot_role` data sources have not been
+  tried at all. The provider's real-portal test suite runs
   with a service key, so it does not cover this mode.
 
 If a resource fails with a 403 under `use_hs_cli` although the key has the
@@ -148,6 +149,7 @@ schema and record scopes **per object type**.
 | `hubspot_association` | `crm.objects.{objectType}.read` + `.write` for **both** object types of the pair (e.g. `crm.objects.contacts.*` and `crm.objects.companies.*`) |
 | `hubspot_crm_record` | `crm.objects.{objectType}.read`, `crm.objects.{objectType}.write` for each object type you use it with (e.g. `crm.objects.contacts.*`, `crm.objects.companies.*`; `crm.objects.custom.*` for custom objects; the `tickets` scope for tickets). Properties HubSpot classifies as sensitive data also need the matching `*.sensitive.*` scopes. `gdpr_delete_on_destroy` uses `crm.objects.contacts.write` |
 | `data.hubspot_team` | `settings.users.teams.read` |
+| `hubspot_team` | `settings.users.teams.read`, `settings.users.teams.write` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
 | `data.hubspot_owner` | `crm.objects.owners.read` |
 | `data.hubspot_portal` | none |

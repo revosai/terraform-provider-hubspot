@@ -56,8 +56,9 @@ type fakeUser struct {
 }
 
 type fakeTeam struct {
-	ID   string
-	Name string
+	ID       string
+	Name     string
+	ParentID string // Teams API (2026-09) parentTeamId
 }
 
 type fakeRole struct {
@@ -80,6 +81,9 @@ type fakeUsers struct {
 	roles    []fakeRole
 	counter  int
 	requests []fakeUserRequest
+	// Teams API (fake_teams_test.go)
+	teamCounter int
+	teamReqs    []fakeTeamRequest
 
 	// putKeepsTeams makes PUT ignore removals from secondaryTeamIds.
 	putKeepsTeams bool

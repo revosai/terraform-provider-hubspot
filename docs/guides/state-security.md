@@ -21,6 +21,7 @@ Treat a state file that contains them like any other copy of your CRM data.
 | `hubspot_user` | User ID, email address, first and last name, role and team IDs | Yes: employees' names and work emails |
 | `hubspot_list_membership` | The record IDs in a list | Indirectly: record IDs identify people in your portal |
 | `hubspot_association` | The two record IDs and the label names between them | Indirectly |
+| `hubspot_team` | Team name and, when membership is managed, member user IDs | Indirectly |
 | `data.hubspot_team` | User IDs of the team's members | Indirectly |
 | `data.hubspot_owner` | Owner email and name | Yes |
 | everything else | Configuration only | No |
