@@ -241,6 +241,7 @@ type fakeHubSpot struct {
 	crmRecords      *fakeRecords         // lazily created; see fake_crm_records_test.go
 	associations    *fakeAssociations    // lazily created; see fake_associations_test.go
 	currencies      *fakeCurrencies      // lazily created; see fake_currencies_test.go
+	pipelineRules   *fakePipelineRules   // lazily created; see fake_pipeline_rules_test.go
 	pipelineCounter int
 	stageCounter    int
 	schemaCounter   int
@@ -405,6 +406,13 @@ func (f *fakeHubSpot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// crm/v3/owners[/{ownerId}] — read-only (data source hubspot_owner).
 	if len(parts) >= 3 && parts[0] == "crm" && parts[1] == "v3" && parts[2] == "owners" {
 		f.ownersRoute(w, r, parts[3:])
+		return
+	}
+	// crm/pipelines-rules/2026-09/{objectTypeId}/{pipelineId}[/stage-edit-permissions]
+	// — hubspot_pipeline_rules / hubspot_pipeline_stage_permissions (see
+	// fake_pipeline_rules_test.go).
+	if len(parts) >= 3 && parts[0] == "crm" && parts[1] == "pipelines-rules" && parts[2] == "2026-09" {
+		f.pipelineRulesRoute(w, r, parts[3:])
 		return
 	}
 	// crm/v3/pipelines/{objectType}[/{pipelineId}] — resource hubspot_pipeline.
