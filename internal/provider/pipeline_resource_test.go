@@ -475,3 +475,34 @@ func TestAccPipeline_defaultPipelineDeleteError(t *testing.T) {
 		},
 	})
 }
+
+// TestAccPipeline_defaultDisplayOrder: HubSpot requires displayOrder on
+// create (real portal, 2026-12-09: 400 "required fields were not set:
+// [displayOrder]"). Without display_order the pipeline goes after the
+// existing ones.
+func TestAccPipeline_defaultDisplayOrder(t *testing.T) {
+	f, srv := newFakeHubSpot(t)
+	f.seedDefaultPipeline("deals", "default", "Sales Pipeline", []fakeStage{{ID: "s1", Label: "One"}})
+	f.seedDefaultPipeline("deals", "other", "Other", []fakeStage{{ID: "s2", Label: "Two"}})
+	f.setPipelineDisplayOrder("deals", "other", 3)
+	cfg := pipelineConfig(srv.URL, "deals", "New Pipeline", []stageCfg{{label: "A", order: 0, meta: map[string]string{"probability": "0.5"}}})
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("hubspot_pipeline.test", "display_order", "4"),
+					func(s *terraform.State) error {
+						id := s.RootModule().Resources["hubspot_pipeline.test"].Primary.Attributes["pipeline_id"]
+						if got := f.pipelineDisplayOrder("deals", id); got != 4 {
+							return fmt.Errorf("displayOrder in HubSpot = %d, want 4 (after the existing pipelines)", got)
+						}
+						return nil
+					},
+				),
+			},
+			{Config: cfg, PlanOnly: true},
+		},
+	})
+}
