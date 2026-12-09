@@ -314,11 +314,11 @@ func TestAccCurrency_automaticRatesUnavailable(t *testing.T) {
 func TestAccCurrency_validation(t *testing.T) {
 	_, srv := newFakeHubSpot(t)
 	cases := map[string]struct{ code, body, want string }{
-		"both":       {"USD", "conversion_rate = \"1\"\nautomatic_rates = true", `conversion_rate.*automatic_rates`},
-		"neither":    {"USD", "", `conversion_rate.*automatic_rates`},
+		"both":       {"USD", "conversion_rate = \"1\"\nautomatic_rates = true", `Conflicting currency rate settings`},
+		"neither":    {"USD", "", `Missing currency rate`},
 		"not number": {"USD", `conversion_rate = "abc"`, `positive decimal`},
 		"zero":       {"USD", `conversion_rate = "0"`, `positive decimal`},
-		"bad code":   {"usd", `conversion_rate = "1"`, `currency_code`},
+		"bad code":   {"usd", `conversion_rate = "1"`, `three-letter upper-case currency code`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

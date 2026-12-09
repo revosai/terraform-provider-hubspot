@@ -99,7 +99,8 @@ func TestAccReal_pipelineRulesLifecycle(t *testing.T) {
 `
 	perms1 := `
   restricted_stages = {
-    (local.s[1]) = { team_ids = [hubspot_team.test.id], super_admin = true }
+    (local.s[1]) = { team_ids = [hubspot_team.test.id] }
+    (local.s[2]) = { super_admin = true }
   }
 `
 	rules2 := `  no_skipping_stages = { stage_ids = [local.s[1], local.s[2]] }`
@@ -134,7 +135,7 @@ func TestAccReal_pipelineRulesLifecycle(t *testing.T) {
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue("hubspot_pipeline_rules.test", tfjsonpath.New("no_backwards_movement").AtMapKey("all_stages"), knownvalue.Bool(true)),
 					statecheck.ExpectKnownValue("hubspot_pipeline_rules.test", tfjsonpath.New("creation_stage_ids"), knownvalue.SetSizeExact(1)),
-					statecheck.ExpectKnownValue("hubspot_pipeline_stage_permissions.test", tfjsonpath.New("restricted_stages"), knownvalue.MapSizeExact(1)),
+					statecheck.ExpectKnownValue("hubspot_pipeline_stage_permissions.test", tfjsonpath.New("restricted_stages"), knownvalue.MapSizeExact(2)),
 				},
 			},
 			{Config: realPipelineRulesConfig(label, team, rules1, perms1), PlanOnly: true},
