@@ -78,7 +78,7 @@ resource "hubspot_pipeline" "support" {
 
 ### Optional
 
-- `display_order` (Number) Position of the pipeline relative to other pipelines (lower sorts first).
+- `display_order` (Number) Position of the pipeline relative to other pipelines (lower sorts first). When unset, a new pipeline goes after the existing ones (HubSpot requires a position on create); later changes made in HubSpot are kept.
 
 ### Read-Only
 

@@ -18,6 +18,11 @@ FEATURES:
 * **New Data Source:** `hubspot_currency_codes` — every currency code HubSpot supports, with its name
 * **New Data Source:** `hubspot_role` — look up a role (permission set) by ID or exact name, including whether it carries a paid seat (`requires_billing_write`)
 
+BUG FIXES:
+
+* resource/hubspot_pipeline: creating a pipeline without `display_order` failed on the real API (`400 … required fields were not set: [displayOrder]`); the pipeline now goes after the existing ones
+
+
 ## 0.4.0 (December 3, 2026)
 
 FEATURES:
