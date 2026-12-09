@@ -253,6 +253,8 @@ func (p *HubSpotProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewTeamResource,
 		NewCompanyCurrencyResource,
 		NewCurrencyResource,
+		NewPipelineRulesResource,
+		NewPipelineStagePermissionsResource,
 	}
 }
 

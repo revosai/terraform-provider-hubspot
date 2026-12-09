@@ -253,6 +253,37 @@ A record-to-record edge for fixtures (contact ↔ company, deal ↔ company, cus
 - Import: `{from_object_type}/{from_id}/{to_object_type}/{to_id}`; `labels` becomes the current labels.
 - Scopes: `crm.objects.{type}.read` (+ `.write` to change) for **both** object types; label lookup needs the same.
 
+### Pipeline rules: `hubspot_pipeline_rules`, `hubspot_pipeline_stage_permissions`
+
+Backed by the Pipeline Rules API (`/crm/pipelines-rules/2026-09/{objectTypeId}/{pipelineId}`, GA since the 2026-09 release). Professional/Enterprise; approval stages Sales Hub Enterprise and deals only. Scopes (from the OpenAPI spec; the guide doesn't list them): `crm.pipelines.governance.read` / `.write` for rules, `crm.pipelines.stage_permissions.read` (+ `.write`, inferred — the write endpoint has no reference page) for stage permissions.
+
+**Wire facts (2026-09 spec + guide):**
+- `GET …/{objectTypeId}/{pipelineId}` → `{id: "{objectTypeId}-{pipelineId}", objectTypeId, pipelineId, governanceValidationRules, approvalStage?, createdAt, updatedAt}`.
+- `governanceValidationRules = {noBackwardsMovementRule, noSkippingStagesRule, objectCreationRule}`, all three required. The first two are `{enabledForAllStages, pipelineStageIds[]}` (`enabledForAllStages: true` ⇒ `pipelineStageIds` must be empty); `objectCreationRule = {pipelineStageIds[]}` (empty = records may be created in any stage).
+- `PUT …` `{governanceValidationRules (req), approval…}` → 200, **replaces the whole ruleset, approvals included**. `PATCH …` `{noBackwardsMovementRule?, noSkippingStagesRule?, objectCreationRule?, approvalStage?}` (rules at top level, not nested) → 200, full ruleset; omitted rules are unchanged. `DELETE …` → 204, removes validation **and approval** rules (stage permissions untouched).
+- `GET …/stage-edit-permissions` → `{id, objectTypeId, pipelineId, stages[{pipelineStageId, label, permissionMode: OPEN|RESTRICTED, teamIds[], userIds[], superAdmin}], …}` — every stage, in display order. `PUT …/stage-edit-permissions {stages[{pipelineStageId, permissionMode, teamIds?, userIds?, superAdmin?}]}` (guide only). No DELETE.
+- Approval rules: the spec calls the field `approvalStage` (one object), the guide `approvalStageRules` (an array). **Not managed in v1** (contradictory docs, Enterprise-only, a large `conditionalApprovalFilterBranch` schema); the provider never sends or removes them.
+- **Unverified (real-portal tests decide):** what `GET` answers for a pipeline that never had rules (404 vs. an all-off ruleset); whether `PATCH` works before any ruleset exists; whether `PUT stage-edit-permissions` resets stages it does not list; its exact scope.
+
+**Shared keys:** `object_type` (RequiresReplace) — as in `hubspot_pipeline`: `deals`, `tickets` or a custom object's `2-XXXX` (mapped to `0-3` / `0-5` / unchanged for the API); `pipeline_id` (RequiresReplace), e.g. `hubspot_pipeline.sales.pipeline_id` or `default`. One resource per pipeline; import ID `{object_type}/{pipeline_id}` (decision #7). Stage IDs are sets (order is irrelevant), e.g. from `hubspot_pipeline.sales.stages[*].stage_id`.
+
+#### `hubspot_pipeline_rules`
+- `no_backwards_movement`, `no_skipping_stages` (opt single nested `{all_stages (opt bool, default false), stage_ids (opt set, default [])}`): unset = the rule is off. `all_stages = true` with `stage_ids` is a plan-time error (HubSpot rejects it); a block with neither is an error too (use no block).
+- `creation_stage_ids` (opt set): the stages records may be created in; unset or `[]` = any stage.
+- Authoritative for the three validation rules; approval rules are never touched.
+- Create/Update: `PATCH` with all three rules (so approval rules survive); if the pipeline has no ruleset yet and `PATCH` answers 404, `PUT` the governance rules (there are no approvals to preserve). Response + confirming `GET` become state; a rule HubSpot did not apply fails the apply with its values persisted (decision #9).
+- Read: `GET`; a 404 means either "no ruleset" or "no pipeline" — the provider then reads the pipeline (`/crm/v3/pipelines/{object_type}/{pipeline_id}`): gone ⇒ remove from state; present ⇒ all rules off.
+- Destroy: **turns the three validation rules off** with a `PATCH` + confirming read. Not `DELETE`, which would also remove approval rules this resource doesn't manage.
+- Plan time: stage IDs that are not stages of the pipeline fail (when the pipeline and IDs are known), listing the pipeline's stage IDs.
+
+#### `hubspot_pipeline_stage_permissions`
+- `restricted_stages` (opt map, key = stage ID): `{team_ids (opt set), user_ids (opt set), super_admin (opt bool, default false)}` → `RESTRICTED`. **Every stage not listed is `OPEN`**: the resource is authoritative for the pipeline's stage permissions; the PUT always lists every stage of the pipeline (read from `GET …/stage-edit-permissions`), so the result does not depend on how HubSpot treats omitted stages. An empty map makes every stage `OPEN`.
+- A restricted stage with no teams, no users and `super_admin = false` is a plan-time error (nobody could edit it).
+- Unknown stage IDs fail at plan time (when known), listing the pipeline's stages.
+- Read: `GET`; RESTRICTED stages → map; 404 ⇒ pipeline gone ⇒ remove from state.
+- Destroy: `PUT` every stage `OPEN` + confirming read.
+- Teams and users: `hubspot_team.x.id`, `hubspot_user.x.id`, or the data sources.
+
 ### Currencies: `hubspot_company_currency`, `hubspot_currency` (+ `hubspot_currencies` / `hubspot_currency_codes` data sources)
 
 Backed by the Multicurrency settings API (`/settings/currencies/2026-09`, GA; `/settings/currencies/2026-03` and `/settings/v3/currencies` serve the same shapes — all three are routed, verified 2026-12-08). Scopes `settings.currencies.read` (reads) and `settings.currencies.write` (writes). How many currencies a portal may have depends on its subscription.
@@ -372,3 +403,5 @@ Validate token at Configure with `GET /account-info/v3/details` (cache `portal_i
 | association (record edge) | remove every association type between the two records + confirming read; records untouched |
 | currency | **hide** (`visibleInUI=false`, no delete API) + confirming read; re-adding un-hides it |
 | company currency | removed from state only (a portal always has one) — warning |
+| pipeline rules | validation rules turned off (`PATCH`) + confirming read; approval rules untouched |
+| pipeline stage permissions | every stage set back to `OPEN` + confirming read |

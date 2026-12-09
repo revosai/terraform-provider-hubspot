@@ -217,7 +217,7 @@ commitments:
 
 | Candidate | Backing API | Status | Tier |
 |---|---|---|---|
-| Pipeline rules (no backwards moves, no skipped stages, allowed creation stages, deal approval stages) and per-stage edit permissions (teams/users) | Pipeline Rules `/crm/pipelines-rules/2026-09` | **GA** (2026-09 release) | Pro/Enterprise; approval stages Sales Hub Enterprise |
+| Pipeline rules (no backwards moves, no skipped stages, allowed creation stages, deal approval stages) and per-stage edit permissions (teams/users) | Pipeline Rules `/crm/pipelines-rules/2026-09` | **GA** (2026-09 release) — **shipped** as `hubspot_pipeline_rules` (validation rules) and `hubspot_pipeline_stage_permissions`; approval rules not yet managed (the spec and guide disagree on their shape) | Pro/Enterprise; approval stages Sales Hub Enterprise |
 | Team management (create/rename/delete, nesting, primary/secondary members) | Teams `/settings/teams/2026-09` | **GA** (2026-09 release) — **shipped** as the `hubspot_team` resource (Phase 5) | not stated |
 | Seat assignment on users (`seatNames`) | User API `/settings/users/2026-09` | **GA** (2026-09 release) | not stated |
 | Lead scoring scores (fit/intent criteria groups, draft → publish) | Lead Scoring `/marketing/lead-scoring/2027-03-beta` | **beta** | could not confirm |

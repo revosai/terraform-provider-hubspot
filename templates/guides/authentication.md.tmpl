@@ -114,7 +114,8 @@ Read these before relying on `use_hs_cli`:
   `hubspot_list`, `hubspot_list_membership`, `hubspot_workflow`,
   `hubspot_dashboard`, `hubspot_report`, `hubspot_user`,
   `hubspot_crm_record`, `hubspot_association`, `hubspot_team`,
-  `hubspot_company_currency`, `hubspot_currency` and the `hubspot_owner`,
+  `hubspot_company_currency`, `hubspot_currency`, `hubspot_pipeline_rules`,
+  `hubspot_pipeline_stage_permissions` and the `hubspot_owner`,
   `hubspot_team`, `hubspot_role`, `hubspot_currencies` and
   `hubspot_currency_codes` data sources have not been
   tried at all. The provider's real-portal test suite runs
@@ -152,6 +153,8 @@ schema and record scopes **per object type**.
 | `hubspot_crm_record` | `crm.objects.{objectType}.read`, `crm.objects.{objectType}.write` for each object type you use it with (e.g. `crm.objects.contacts.*`, `crm.objects.companies.*`; `crm.objects.custom.*` for custom objects; the `tickets` scope for tickets). Properties HubSpot classifies as sensitive data also need the matching `*.sensitive.*` scopes. `gdpr_delete_on_destroy` uses `crm.objects.contacts.write` |
 | `data.hubspot_team` | `settings.users.teams.read` |
 | `hubspot_team` | `settings.users.teams.read`, `settings.users.teams.write` |
+| `hubspot_pipeline_rules` | `crm.pipelines.governance.read`, `crm.pipelines.governance.write` (+ the object read scope to check stage IDs, e.g. `crm.objects.deals.read`) |
+| `hubspot_pipeline_stage_permissions` | `crm.pipelines.stage_permissions.read`, `crm.pipelines.stage_permissions.write` |
 | `hubspot_company_currency`, `hubspot_currency` | `settings.currencies.read`, `settings.currencies.write` |
 | `data.hubspot_currencies`, `data.hubspot_currency_codes` | `settings.currencies.read` |
 | `data.hubspot_property`, `data.hubspot_properties` | `crm.schemas.{objectType}.read` |
@@ -169,6 +172,7 @@ subscription lacks the feature.
 | Custom properties (`hubspot_property`) | All tiers | Free portals are capped at 10 custom properties per object; paid tiers raise the cap. |
 | Custom object schemas (`hubspot_object_schema`) | **Enterprise** | The number of custom object *types* is capped per tier. |
 | Multiple pipelines per object (`hubspot_pipeline`) | **Professional/Enterprise** (Sales Hub for deals, Service Hub for tickets) | Pipeline count and 100-stages-per-pipeline caps vary by tier; every portal has one default pipeline on any tier. |
+| Pipeline rules and stage permissions (`hubspot_pipeline_rules`, `hubspot_pipeline_stage_permissions`) | **Professional/Enterprise** | Approval rules (Sales Hub Enterprise, deals) are not managed by the provider. |
 | Custom association labels (`hubspot_association_label`) | **Professional/Enterprise** | Label count per object-type pair is capped per tier. |
 | Workflows (`hubspot_workflow`) | **Professional/Enterprise** (any Hub with automation) | Workflow count caps vary by tier. The backing Automation v4 API is a **public beta**. |
 | API request volume (all resources) | All tiers | Free/Starter: 100 requests per 10s and 250,000/day; Pro/Enterprise raise both. The provider rate-limits itself and backs off on burst 429s, but fails fast when the daily quota is exhausted. |

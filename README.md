@@ -37,11 +37,13 @@ trail.
 | [`hubspot_association`](./docs/resources/association.md) | **Fixture companion to `hubspot_crm_record`:** the association between two records, with labels given by **name** (resolved to the portal's type IDs, so one config works across portals; unknown names fail at plan time); authoritative for the record pair | **Removes** every association between the two records (records untouched) | `{from_object_type}/{from_id}/{to_object_type}/{to_id}` |
 | [`hubspot_company_currency`](./docs/resources/company_currency.md) | The portal's company currency (deal totals, reports; other currencies' rates convert to it) — a singleton, adopted on create | **Nothing in HubSpot** — removed from state with a warning (a portal always has one) | `company_currency` |
 | [`hubspot_currency`](./docs/resources/currency.md) | An additional currency with a manual `conversion_rate` (compared numerically; a change adds a dated rate, history kept) or HubSpot-maintained `automatic_rates`, and its visibility; automatic-rate conflicts fail at plan time | **Hides** the currency (HubSpot cannot delete currencies); re-creating un-hides it | `{currency_code}` |
+| [`hubspot_pipeline_rules`](./docs/resources/pipeline_rules.md) | A pipeline's validation rules: no backwards movement, no skipped stages, allowed creation stages (authoritative for the three rules; approval rules untouched; unknown stage IDs fail at plan time) | **Turns the rules off** (approval rules untouched) | `{object_type}/{pipeline_id}` |
+| [`hubspot_pipeline_stage_permissions`](./docs/resources/pipeline_stage_permissions.md) | Who may edit records in each stage of a pipeline (teams, users, Super Admins); unlisted stages are open | **Opens every stage** | `{object_type}/{pipeline_id}` |
 | [`hubspot_team`](./docs/resources/team.md) | Teams: name, nesting under a parent team, and optionally exact primary/secondary membership (unset = membership left to HubSpot, SCIM or `hubspot_user`; manage each membership from one side only) | **Deletes** the team (members lose it; users untouched) | `{team_id}` |
 | [`hubspot_user`](./docs/resources/user.md) | HubSpot users: provisioning, names, role and team assignment — only configured attributes are managed, so SCIM- or UI-managed users can be adopted safely; roles and existing teams are looked up with data sources | **Removes** the user (confirmed by a read); Super Admins are refused with a `state rm` hint | `{user_id}` or the user's email |
 | [`hubspot_report`](./docs/resources/report.md) | Reports via the Analytics Reporting **beta** API — created by cloning a UI-built template report (no from-scratch create in the API), metadata and permissions; the report's query/visualization stays UI-managed | **Archives** the report (restorable) — also for imported reports; use a `removed` block to stop managing without archiving | `{report_id}` |
 
-All sixteen resources support the full lifecycle: create, in-place update,
+All eighteen resources support the full lifecycle: create, in-place update,
 replace on immutable-field changes (planned at plan time via `RequiresReplace`,
 with data-loss warnings in the docs), drift detection (out-of-band deletions
 are re-created, out-of-band edits are corrected), and `terraform import`.
@@ -99,6 +101,7 @@ The full public roadmap lives in [`ROADMAP.md`](./ROADMAP.md). In short:
 - **Next (rest of Phase 3):** list membership (static-list fixtures), public-app webhooks
 - **Phase 5 (shipped):** `hubspot_user` and the `hubspot_team` resource, with `hubspot_team` / `hubspot_role` data sources, and the fixture escape hatch `hubspot_crm_record` + `hubspot_association`
 - **Phase 6:** v1.0 hardening + publication to both registries
+- **Pipeline rules (shipped):** `hubspot_pipeline_rules` (validation rules) and `hubspot_pipeline_stage_permissions` (per-stage edit permissions)
 - **Currencies (shipped):** `hubspot_company_currency`, `hubspot_currency` (manual or automatic exchange rates, visibility), `hubspot_currencies` / `hubspot_currency_codes` data sources
 
 Beta HubSpot APIs are in scope (documented as beta-backed, raw-JSON schemas
