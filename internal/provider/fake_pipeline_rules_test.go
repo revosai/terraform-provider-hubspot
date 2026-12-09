@@ -163,13 +163,14 @@ func (f *fakeHubSpot) pipelineRulesRoute(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body map[string]any
-	if r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodPost {
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch, http.MethodPost:
 		var ok bool
 		if body, ok = decodeBody(w, r); !ok {
 			return
 		}
 		s.requests = append(s.requests, fakeCurrencyRequest{Method: r.Method, Path: r.URL.Path, Body: body})
-	} else if r.Method == http.MethodDelete {
+	case http.MethodDelete:
 		s.requests = append(s.requests, fakeCurrencyRequest{Method: r.Method, Path: r.URL.Path})
 	}
 	key := objectType + "/" + pipelineID

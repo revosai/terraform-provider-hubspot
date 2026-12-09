@@ -215,14 +215,14 @@ func TestAccPipelineRules_drift(t *testing.T) {
 // state (the next plan wants to create them).
 func TestAccPipelineRules_disappears(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
-	f.seedDefaultPipeline("deals", "p1", "P1", []fakeStage{{ID: "s1", Label: "One"}})
-	cfg := rulesConfig(srv.URL, "deals", "p1", `  creation_stage_ids = ["s1"]`)
+	f.seedDefaultPipeline("tickets", "p1", "P1", []fakeStage{{ID: "s1", Label: "One"}})
+	cfg := rulesConfig(srv.URL, "tickets", "p1", `  creation_stage_ids = ["s1"]`)
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: cfg},
 			{
-				PreConfig:          func() { f.deletePipeline("deals", "p1") },
+				PreConfig:          func() { f.deletePipeline("tickets", "p1") },
 				Config:             cfg,
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: true,
@@ -330,8 +330,11 @@ func lastPermsPutStages(f *fakeHubSpot) []string {
 	for _, q := range f.pipelineRulesRequests() {
 		if q.Method == http.MethodPut && strings.HasSuffix(q.Path, "/stage-edit-permissions") {
 			ids = nil
-			for _, s := range q.Body["stages"].([]any) {
-				ids = append(ids, s.(map[string]any)["pipelineStageId"].(string))
+			stages, _ := q.Body["stages"].([]any)
+			for _, s := range stages {
+				m, _ := s.(map[string]any)
+				id, _ := m["pipelineStageId"].(string)
+				ids = append(ids, id)
 			}
 		}
 	}
