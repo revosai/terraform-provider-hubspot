@@ -4,7 +4,7 @@ page_title: "hubspot_pipeline_stage_permissions Resource - hubspot"
 subcategory: ""
 description: |-
   Manages who may edit records in each stage of a pipeline (Pipeline Rules API, /crm/pipelines-rules/2026-09/…/stage-edit-permissions). Requires the crm.pipelines.stage_permissions.read and crm.pipelines.stage_permissions.write scopes and a Professional or Enterprise subscription.
-  The resource is authoritative for the whole pipeline: stages in restricted_stages are restricted to the listed teams, users and Super Admins, and every other stage is open. Permissions changed in HubSpot are changed back on the next apply.
+  The resource is authoritative for the whole pipeline: stages in restricted_stages are restricted to the listed teams and users, or to Super Admins only, and every other stage is open. Permissions changed in HubSpot are changed back on the next apply.
   Destroying the resource opens every stage of the pipeline again. For movement and creation rules, see hubspot_pipeline_rules.
 ---
 
@@ -12,27 +12,27 @@ description: |-
 
 Manages who may **edit records in each stage** of a pipeline (Pipeline Rules API, `/crm/pipelines-rules/2026-09/…/stage-edit-permissions`). Requires the `crm.pipelines.stage_permissions.read` and `crm.pipelines.stage_permissions.write` scopes and a Professional or Enterprise subscription.
 
-The resource is authoritative for the whole pipeline: stages in `restricted_stages` are restricted to the listed teams, users and Super Admins, and **every other stage is open**. Permissions changed in HubSpot are changed back on the next apply.
+The resource is authoritative for the whole pipeline: stages in `restricted_stages` are restricted to the listed teams and users, or to Super Admins only, and **every other stage is open**. Permissions changed in HubSpot are changed back on the next apply.
 
 Destroying the resource **opens every stage** of the pipeline again. For movement and creation rules, see `hubspot_pipeline_rules`.
 
 ## Example Usage
 
 ```terraform
-# Only the deal desk team and Super Admins may edit deals in "Contract Sent";
-# one named user may edit "Closed Won". Every other stage of the pipeline is
-# open to everyone who can edit deals.
+# Only the deal desk team may edit deals in "Contract Sent", and only Super
+# Admins may edit "Closed Won" (super_admin cannot be combined with teams or
+# users). Every other stage of the pipeline is open to everyone who can edit
+# deals.
 resource "hubspot_pipeline_stage_permissions" "sales" {
   object_type = "deals"
   pipeline_id = hubspot_pipeline.sales.pipeline_id
 
   restricted_stages = {
     (hubspot_pipeline.sales.stages[1].stage_id) = {
-      team_ids    = [hubspot_team.deal_desk.id]
-      super_admin = true
+      team_ids = [hubspot_team.deal_desk.id]
     }
     (hubspot_pipeline.sales.stages[2].stage_id) = {
-      user_ids = [hubspot_user.finance_lead.id]
+      super_admin = true
     }
   }
 }
@@ -56,7 +56,7 @@ resource "hubspot_pipeline_stage_permissions" "sales" {
 
 Optional:
 
-- `super_admin` (Boolean) Whether Super Admins may edit records in the stage. Defaults to `false`. A stage needs at least one team, user or `super_admin = true`.
+- `super_admin` (Boolean) Restrict the stage to **Super Admins only**. Defaults to `false`. HubSpot does not allow combining it with `team_ids` or `user_ids` (plan-time error); a stage needs either `super_admin = true` or at least one team or user.
 - `team_ids` (Set of String) IDs of the teams that may edit records in the stage, e.g. `hubspot_team.x.id`.
 - `user_ids` (Set of String) IDs of the users that may edit records in the stage, e.g. `hubspot_user.x.id`.
 

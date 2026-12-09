@@ -93,6 +93,7 @@ func rulesRequestMethods(f *fakeHubSpot) []string {
 func TestAccPipelineRules_lifecycle(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	seedRulesPipeline(f, "deals", "default")
+	f.setRulesMissingAllOff(false) // the 404 path: the first write must be a PUT
 	addr := "hubspot_pipeline_rules.test"
 	full := `
   no_backwards_movement = { all_stages = true }
@@ -172,13 +173,12 @@ func TestAccPipelineRules_preservesApproval(t *testing.T) {
 	})
 }
 
-// TestAccPipelineRules_allOffWhenMissing: if HubSpot answers a pipeline
-// without a ruleset with an all-off ruleset (unverified alternative), the
-// create is a PATCH and works the same.
+// TestAccPipelineRules_allOffWhenMissing: HubSpot answers a pipeline without
+// custom rules with an all-off ruleset (real portal, 2026-12-09); the create
+// is a PATCH.
 func TestAccPipelineRules_allOffWhenMissing(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	seedRulesPipeline(f, "deals", "default")
-	f.setRulesMissingAllOff(true)
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
@@ -265,10 +265,10 @@ func TestAccPipelineRules_validation(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	seedRulesPipeline(f, "deals", "default")
 	cases := map[string]struct{ objectType, body, want string }{
-		"all and ids":     {"deals", `  no_backwards_movement = { all_stages = true, stage_ids = ["s1"] }`, `all_stages`},
-		"empty rule":      {"deals", `  no_skipping_stages = {}`, `all_stages.*stage_ids`},
-		"unknown stage":   {"deals", `  creation_stage_ids = ["nope"]`, `(?s)nope.*s1, s2, s3`},
-		"bad object type": {"contacts", `  creation_stage_ids = ["s1"]`, `object_type`},
+		"all and ids":     {"deals", `  no_backwards_movement = { all_stages = true, stage_ids = ["s1"] }`, `Conflicting pipeline rule settings`},
+		"empty rule":      {"deals", `  no_skipping_stages = {}`, `Empty pipeline rule`},
+		"unknown stage":   {"deals", `  creation_stage_ids = ["nope"]`, `Unknown pipeline stage.*"nope" is not a stage of pipeline\s+default\.\s+Its\s+stages\s+are:\s+s1,\s+s2,\s+s3`},
+		"bad object type": {"contacts", `  creation_stage_ids = ["s1"]`, `must be deals, tickets or an object type ID`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestAccPipelineStagePermissions_lifecycle(t *testing.T) {
 	addr := "hubspot_pipeline_stage_permissions.test"
 	two := `
   restricted_stages = {
-    s2 = { team_ids = ["1001"], super_admin = true }
+    s2 = { team_ids = ["1001"] }
     s3 = { user_ids = ["7", "8"] }
   }
 `
@@ -361,7 +361,7 @@ func TestAccPipelineStagePermissions_lifecycle(t *testing.T) {
 				Config: permsConfig(srv.URL, two),
 				Check: resource.ComposeTestCheckFunc(
 					expectPerms(f, map[string]fakeStagePerm{
-						"s2": {Restricted: true, Teams: []string{"1001"}, SuperAdmin: true},
+						"s2": {Restricted: true, Teams: []string{"1001"}},
 						"s3": {Restricted: true, Users: []string{"7", "8"}},
 					}),
 					func(*terraform.State) error {
@@ -377,12 +377,12 @@ func TestAccPipelineStagePermissions_lifecycle(t *testing.T) {
 			},
 			{Config: permsConfig(srv.URL, two), PlanOnly: true},
 			{
-				Config: permsConfig(srv.URL, `  restricted_stages = { s2 = { team_ids = ["1001"], super_admin = true } }`),
+				Config: permsConfig(srv.URL, `  restricted_stages = { s3 = { super_admin = true } }`),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 				},
 				Check: expectPerms(f, map[string]fakeStagePerm{
-					"s2": {Restricted: true, Teams: []string{"1001"}, SuperAdmin: true},
+					"s3": {Restricted: true, SuperAdmin: true},
 				}),
 			},
 			{
@@ -460,8 +460,9 @@ func TestAccPipelineStagePermissions_validation(t *testing.T) {
 	f, srv := newFakeHubSpot(t)
 	seedRulesPipeline(f, "deals", "default")
 	cases := map[string]struct{ body, want string }{
-		"nobody can edit": {`  restricted_stages = { s1 = {} }`, `(?s)s1.*team_ids.*user_ids.*super_admin`},
-		"unknown stage":   {`  restricted_stages = { nope = { super_admin = true } }`, `(?s)nope.*s1, s2, s3`},
+		"nobody can edit":         {`  restricted_stages = { s1 = {} }`, `Nobody could edit the stage`},
+		"super admin with others": {`  restricted_stages = { s1 = { team_ids = ["1001"], super_admin = true } }`, `Super Admins only`},
+		"unknown stage":           {`  restricted_stages = { nope = { super_admin = true } }`, `Unknown pipeline stage.*"nope" is not a stage of pipeline\s+default\.\s+Its\s+stages\s+are:\s+s1,\s+s2,\s+s3`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -470,7 +471,7 @@ func TestAccPipelineStagePermissions_validation(t *testing.T) {
 				Steps: []resource.TestStep{{
 					Config:      permsConfig(srv.URL, tc.body),
 					PlanOnly:    true,
-					ExpectError: regexp.MustCompile(tc.want),
+					ExpectError: regexp.MustCompile(`(?s)` + tc.want),
 				}},
 			})
 		})

@@ -101,8 +101,11 @@ type fakeStageInput struct {
 
 // fakePipelineInput is the wire shape the fake decodes from create/update.
 type fakePipelineInput struct {
-	Label        string           `json:"label"`
-	DisplayOrder int64            `json:"displayOrder"`
+	Label string `json:"label"`
+	// DisplayOrder is required on create and replace: the real API answers
+	// 400 "Some required fields were not set: [displayOrder]" without it
+	// (real portal, 2026-12-09).
+	DisplayOrder *int64           `json:"displayOrder"`
 	Stages       []fakeStageInput `json:"stages"`
 }
 
@@ -369,6 +372,23 @@ func (f *fakeHubSpot) seedDefaultPipeline(objectType, id, label string, stages [
 		Stages:  stages,
 		Default: true,
 	}
+}
+
+// setPipelineDisplayOrder changes a pipeline's displayOrder out of band.
+func (f *fakeHubSpot) setPipelineDisplayOrder(objectType, id string, order int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pipelines[objectType][id].DisplayOrder = order
+}
+
+// pipelineDisplayOrder returns a pipeline's displayOrder (-1 if missing).
+func (f *fakeHubSpot) pipelineDisplayOrder(objectType, id string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p := f.pipelines[objectType][id]; p != nil {
+		return p.DisplayOrder
+	}
+	return -1
 }
 
 // lastPipelinePutQuery returns the raw query string of the most recent pipeline
@@ -956,6 +976,13 @@ func (f *fakeHubSpot) pipelinesRoute(w http.ResponseWriter, r *http.Request, res
 	switch {
 	case len(rest) == 1 && r.Method == http.MethodPost:
 		f.createPipeline(w, r, objectType)
+	case len(rest) == 1 && r.Method == http.MethodGet:
+		ps := make([]*fakePipeline, 0, len(f.pipelines[objectType]))
+		for _, p := range f.pipelines[objectType] {
+			ps = append(ps, p)
+		}
+		sort.Slice(ps, func(i, j int) bool { return ps[i].ID < ps[j].ID })
+		writeJSON(w, http.StatusOK, map[string]any{"results": ps})
 	case len(rest) == 2:
 		f.pipelineByID(w, r, objectType, rest[1])
 	default:
@@ -1026,6 +1053,11 @@ func (f *fakeHubSpot) createPipeline(w http.ResponseWriter, r *http.Request, obj
 		writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR", "label is required")
 		return
 	}
+	if in.DisplayOrder == nil {
+		writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR",
+			"Invalid input JSON. Some required fields were not set: [displayOrder]")
+		return
+	}
 	if len(in.Stages) == 0 {
 		writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR", "at least one stage is required")
 		return
@@ -1037,7 +1069,7 @@ func (f *fakeHubSpot) createPipeline(w http.ResponseWriter, r *http.Request, obj
 	p := &fakePipeline{
 		ID:           fmt.Sprintf("pl_%d", f.pipelineCounter),
 		Label:        in.Label,
-		DisplayOrder: in.DisplayOrder,
+		DisplayOrder: *in.DisplayOrder,
 		Stages:       f.assignStages(objectType, in.Stages),
 	}
 	f.pipelines[objectType][p.ID] = p
@@ -1068,8 +1100,13 @@ func (f *fakeHubSpot) pipelineByID(w http.ResponseWriter, r *http.Request, objec
 			writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR", "label and at least one stage are required")
 			return
 		}
+		if in.DisplayOrder == nil {
+			writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR",
+				"Invalid input JSON. Some required fields were not set: [displayOrder]")
+			return
+		}
 		p.Label = in.Label
-		p.DisplayOrder = in.DisplayOrder
+		p.DisplayOrder = *in.DisplayOrder
 		p.Stages = f.assignStages(objectType, in.Stages)
 		writeJSON(w, http.StatusOK, p)
 	case http.MethodDelete:

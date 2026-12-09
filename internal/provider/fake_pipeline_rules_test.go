@@ -17,10 +17,13 @@ package provider_test
 //   - GET/PUT /{objectTypeId}/{pipelineId}/stage-edit-permissions: every
 //     stage in display order (OPEN by default); PUT validates stage IDs.
 //
+// Verified on a real portal (2026-12-09): a pipeline without custom rules
+// answers GET with 200 and an all-off ruleset (createdAt 1970-01-01), so
+// rulesMissingAllOff defaults to true (false keeps the provider's 404 path
+// tested); superAdmin=true cannot be combined with team or user IDs (400
+// "Stage … cannot combine super admin access with team or user IDs.").
+//
 // Unverified on a real portal and therefore knobs, not facts:
-//   - a pipeline without a ruleset answers GET and PATCH with 404
-//     (rulesMissingAllOff=true makes GET answer an all-off ruleset instead,
-//     and PATCH create one),
 //   - PUT stage-edit-permissions leaves stages it does not list unchanged
 //     (permsPutResetsOmitted=true resets them to OPEN instead).
 
@@ -63,8 +66,9 @@ type fakePipelineRules struct {
 func (f *fakeHubSpot) pipelineRulesStore() *fakePipelineRules {
 	if f.pipelineRules == nil {
 		f.pipelineRules = &fakePipelineRules{
-			rules: map[string]*fakeRules{},
-			perms: map[string]map[string]fakeStagePerm{},
+			rules:              map[string]*fakeRules{},
+			perms:              map[string]map[string]fakeStagePerm{},
+			rulesMissingAllOff: true,
 		}
 	}
 	return f.pipelineRules
@@ -352,6 +356,11 @@ func (f *fakeHubSpot) stagePermsRoute(w http.ResponseWriter, r *http.Request, s 
 				perm.Teams = anyStrings(m["teamIds"])
 				perm.Users = anyStrings(m["userIds"])
 				perm.SuperAdmin, _ = m["superAdmin"].(bool)
+				if perm.SuperAdmin && len(perm.Teams)+len(perm.Users) > 0 {
+					writeHubSpotError(w, http.StatusBadRequest, "VALIDATION_ERROR",
+						fmt.Sprintf("Stage %s cannot combine super admin access with team or user IDs.", id))
+					return
+				}
 			}
 			next[id] = perm
 		}

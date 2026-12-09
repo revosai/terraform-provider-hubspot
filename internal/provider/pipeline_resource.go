@@ -138,7 +138,9 @@ func (r *pipelineResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"display_order": schema.Int64Attribute{
 				Optional:            true,
 				Computed:            true,
-				MarkdownDescription: "Position of the pipeline relative to other pipelines (lower sorts first).",
+				MarkdownDescription: "Position of the pipeline relative to other pipelines (lower sorts first). " +
+					"When unset, a new pipeline goes after the existing ones (HubSpot requires a position on " +
+					"create); later changes made in HubSpot are kept.",
 				PlanModifiers: []planmodifier.Int64{
 					int64planmodifier.UseStateForUnknown(),
 				},
@@ -275,7 +277,20 @@ func (r *pipelineResource) Create(ctx context.Context, req resource.CreateReques
 		return
 	}
 
-	p := pipelinesPath(plan.ObjectType.ValueString())
+	objectType := plan.ObjectType.ValueString()
+	p := pipelinesPath(objectType)
+	if body.DisplayOrder == nil {
+		// HubSpot requires displayOrder on create (real portal, 2026-12-09):
+		// without display_order, place the pipeline after the existing ones.
+		order, err := r.nextDisplayOrder(ctx, objectType)
+		if err != nil {
+			resp.Diagnostics.AddError("Unable to create HubSpot pipeline",
+				fmt.Sprintf("Listing %s pipelines to place the new one after them failed: %s. Set display_order "+
+					"to skip this.", objectType, err))
+			return
+		}
+		body.DisplayOrder = &order
+	}
 	var out pipelineWire
 	if err := r.client.Post(ctx, p, body, &out); err != nil {
 		resp.Diagnostics.AddError(
@@ -405,6 +420,26 @@ func (r *pipelineResource) ImportState(ctx context.Context, req resource.ImportS
 }
 
 // pipelinesPath is the collection path for objectType.
+// nextDisplayOrder returns one more than the highest displayOrder of the
+// object type's pipelines (0 when there are none).
+func (r *pipelineResource) nextDisplayOrder(ctx context.Context, objectType string) (int64, error) {
+	var list struct {
+		Results []struct {
+			DisplayOrder int64 `json:"displayOrder"`
+		} `json:"results"`
+	}
+	if err := r.client.Get(ctx, pipelinesPath(objectType), nil, &list); err != nil {
+		return 0, err
+	}
+	next := int64(0)
+	for _, p := range list.Results {
+		if p.DisplayOrder >= next {
+			next = p.DisplayOrder + 1
+		}
+	}
+	return next, nil
+}
+
 func pipelinesPath(objectType string) string {
 	return "crm/v3/pipelines/" + url.PathEscape(objectType)
 }
