@@ -21,6 +21,7 @@ FEATURES:
 BUG FIXES:
 
 * resource/hubspot_pipeline: creating a pipeline without `display_order` failed on the real API (`400 … required fields were not set: [displayOrder]`); the pipeline now goes after the existing ones
+* resource/hubspot_pipeline_stage_permissions: `super_admin = true` means Super Admins only; combining it with `team_ids` or `user_ids` is now a plan-time error (HubSpot rejected it at apply time)
 
 
 ## 0.4.0 (December 3, 2026)

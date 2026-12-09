@@ -94,8 +94,9 @@ func (r *pipelineStagePermissionsResource) Schema(_ context.Context, _ resource.
 			},
 			"super_admin": schema.BoolAttribute{
 				Optional: true, Computed: true, Default: booldefault.StaticBool(false),
-				MarkdownDescription: "Whether Super Admins may edit records in the stage. Defaults to `false`. A " +
-					"stage needs at least one team, user or `super_admin = true`.",
+				MarkdownDescription: "Restrict the stage to **Super Admins only**. Defaults to `false`. HubSpot " +
+					"does not allow combining it with `team_ids` or `user_ids` (plan-time error); a stage needs " +
+					"either `super_admin = true` or at least one team or user.",
 			},
 		}},
 	}
@@ -105,7 +106,7 @@ func (r *pipelineStagePermissionsResource) Schema(_ context.Context, _ resource.
 			"`crm.pipelines.stage_permissions.read` and `crm.pipelines.stage_permissions.write` scopes and a " +
 			"Professional or Enterprise subscription.\n\n" +
 			"The resource is authoritative for the whole pipeline: stages in `restricted_stages` are restricted " +
-			"to the listed teams, users and Super Admins, and **every other stage is open**. Permissions changed " +
+			"to the listed teams and users, or to Super Admins only, and **every other stage is open**. Permissions changed " +
 			"in HubSpot are changed back on the next apply.\n\n" +
 			"Destroying the resource **opens every stage** of the pipeline again. For movement and creation " +
 			"rules, see `hubspot_pipeline_rules`.",
@@ -180,6 +181,13 @@ func (r *pipelineStagePermissionsResource) ValidateConfig(ctx context.Context, r
 		users, _ := a["user_ids"].(types.Set)
 		super, _ := a["super_admin"].(types.Bool)
 		if teams.IsUnknown() || users.IsUnknown() || super.IsUnknown() {
+			continue
+		}
+		if super.ValueBool() && len(teams.Elements())+len(users.Elements()) > 0 {
+			resp.Diagnostics.AddAttributeError(path.Root("restricted_stages").AtMapKey(id), "Super Admins only",
+				fmt.Sprintf("Stage %q sets super_admin = true together with team_ids or user_ids. super_admin = true "+
+					"restricts the stage to Super Admins only, and HubSpot rejects combining it with teams or users. "+
+					"Use either super_admin = true or team_ids / user_ids.", id))
 			continue
 		}
 		if len(teams.Elements()) == 0 && len(users.Elements()) == 0 && !super.ValueBool() {
